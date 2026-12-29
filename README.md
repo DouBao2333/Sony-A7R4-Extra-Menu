@@ -1,31 +1,34 @@
 **简体中文** | [English](README_EN.md)
 
-# Sony A7R4 拓展菜单增强版 · V2.0（Windows + Android 免 Root 随身注入）
+# Sony A7R4 拓展菜单增强版 · V3.0（5GHz 扫码无线快传相册 + 全设置自动记忆 + Android 免 Root 注入）
 
-基于 [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) 与 [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 打造的 **Sony A7R4（ILCE-7RM4，固件 FW 1.20）** 纯 RAM 扩展菜单增强套件。
+基于 [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) 与 [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 打造的 **Sony A7R4（`ILCE-7RM4`，固件 FW 1.20）** 纯 RAM 扩展菜单增强套件。
 
-> **核心安全原则**：所有扩展代码均运行于纯内存（`/tmp_bt` tmpfs），**不刷机、不改写固件分区**；关机或拔电池即完全恢复原厂状态。
+> **核心安全原则**：所有扩展代码均运行于纯内存（`/tmp_bt` tmpfs），无线快传临时配置全在 `/tmp/a7r4_net` 内存盘，**不刷机、不改写固件分区与 NVRAM**；关机或拔电池即完全恢复原厂状态。
 
 ---
 
-## V2.0 核心新增特性
+## V3.0 重磅新特性（新增第 6 页「无线快传相册」）
 
-1. **全 5 页菜单设置自动记忆**（[`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)）
-   - 自动记录全部 5 页共 **22 项扩展菜单设置**（曝光波轮屏蔽、水平仪直方图同显、相册焦点显示、菜单触控、快门音效开关/音量/音效选择、画幅遮罩比例/样式、LUT 内核开关/包/风格/强度/对比度/饱和度/褪色/高光/阴影/模式、焦点包围张数/步长/方向）。
-   - 改动后 350ms 后台防抖写入独立日志分区 `/log/a7r4_cfg.bin`（带魔数与 FNV-1a 校验），与系统分区及引导块完全隔离；**换电池、重启、格式化 SD 卡均不丢失设置**，下次注入自动恢复并做安全越界保护。
-   - 支持在相机第 2 页「恢复全部默认设置」或 Android App 内一键「清除记忆」。
-2. **原生 Android 免 Root 随身一键注入器 V2.0**（[`android_app/`](android_app/)）
-   - 无需电脑、无需 Root、无需 Termux，一根双头 Type-C 数据线连上安卓手机即可 **3–5 秒随身注入**。
-   - 基于 Android 原生 `UsbManager` 实现完整 Sony `MSC (054C:0CCA) → Senser Service Mode (054C:0336)` 认证、FileControl 传输与 BusyBox 终端协议。
-   - 零运行时汇编依赖：预验证 7 个 ARM32 静态 ELF/Stub 模板，内置 V2.0 定制 `addon_a7r4_stage2.so` 与 16 款胶片模拟 LUT 包，支持选自定义 `.so` 与查看相机日志。
-3. **Windows 实机兼容修复**
-   - 自动加载 `libusb-package` 内置 `libusb-1.0.dll`（[`libusb.py`](toolkit/vendor/pmca/usb/driver/generic/libusb.py)）。
-   - 兜底无关磁盘 `CreateFile` 权限异常（[`msc.py`](toolkit/vendor/pmca/usb/driver/windows/msc.py)）。
-   - 修复 Windows 下 `PID 0x0336` 读取大于 1 MB 文件时受 USB ZLP 影响的拆包问题（[`sony.py`](toolkit/vendor/pmca/usb/sony.py)）。
-4. **配套工具链与开源资源包**（[`tools/`](tools/) & [`sd_pack/`](sd_pack/)）
-   - **只读备份工具**：[`backup_camera.py`](tools/backup_camera.py)（NVRAM / Backup 参数与系统信息只读导出）与 [`dump_flash.py`](tools/dump_flash.py)（18 个 `/dev/nflasha*` 分区只读校验备份）。
-   - **S-Log3 `.cube` → 机内 `.zplook` 转换器**：[`cube_to_zplook.py`](tools/cube_to_zplook.py)，支持把任意 33³ S-Log3 / S-Gamut3(.Cine) `.cube` 拟合转换为日常标准直出版（ISO 100 可用）与 PP8/PP9 日志还原直出版。
-   - **开源 LUT 与快门音效生成器**：[`make_lut_pack.py`](tools/make_lut_pack.py)（16 款胶片模拟 + 8 款日常直出）与 [`make_sfx_pack.py`](tools/make_sfx_pack.py)（8 款 24kHz 16-bit Mono 物理合成机械快门 WAV）。
+1. **机内 5GHz 扫码无线快传网页相册**（[`a7r4_wifi_share.c`](addon/src/modules/a7r4_wifi_share.c) · [`a7r4_qr.c`](addon/src/modules/a7r4_qr.c) · [`a7r4_share_web.h`](addon/src/modules/a7r4_share_web.h)）
+   - **原生驱动 BCM4339 5GHz 高功率热点**：一键拉起纯 SoftAP（默认 `A7R4-Share` / `12345678`，优先 5GHz `Ch149 → Ch36 → Ch6` 自动回退），加载双高功率 NVRAM 并关闭芯片节能休眠，~2 秒快速起网；也支持 `2.4GHz 兼容` 与 `仅网页 (已有Wi-Fi)` 模式。
+   - **防手机“无网断连”黑科技**：DHCP 刻意不下发默认网关，小米 HyperOS / Android / iOS 会识别为纯局域网直连，**不会弹窗断网踢回移动数据，传图时手机 5G 流量仍可正常上网！**
+   - **离屏防撕裂双二维码卡片**：全 freestanding C 实现的 ISO/IEC 18004 二维码编码器，内存离屏预渲染 + 32-bit 整行高速拷贝，零闪屏零撕裂；左码扫连 Wi-Fi、右码扫直开相册；**按 `MENU` / 方向键瞬间无痕收起二维码**（彻底免疫眼感应/传感器误触发），后台继续全速传图。
+   - **原生关机/休眠自动下电保护**：挂接系统 `onStopping` / `onSuspending` 钩子，开着热点直接拨动电源开关也能自动停服、卸载驱动并安全关机。
+   - **免装 App 的手机端网页相册 (`http://192.168.43.1:8080`)**：
+     - 自动扫描 **A7R4 双卡槽（卡槽 1 / 卡槽 2）**，按日期分组 + `全部 / JPG / RAW(ARW) / 视频(MP4) / 卡槽1 / 卡槽2` 筛选；
+     - 秒速提取 JPG EXIF 缩略图 / ARW 内嵌预览图 / MP4 原厂 `THMBNL` 封面；
+     - 完整支持 **HTTP Range 断点续传** + `TCP_NODELAY` + 256KB 发送缓冲（手机在线拖放播 4K MP4、64KB 恒定内存流式下载 122MB 无压缩 ARW）；
+     - 支持 **多选纯前端无压缩打包 `.zip` 一键下载**，以及可选随机 6 位访问 PIN 码。
+
+---
+
+## 完整特性一览（V2.0 + V3.0）
+
+- **全 5 页相机设置自动记忆**（[`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)）：自动持久化全部 22 项开关与微调参数至隔离日志分区 `/log/a7r4_cfg.bin`（带魔数与 FNV-1a 校验），换电池/重启/格式化 SD 卡不丢失；支持相机内「恢复全部默认设置」或 Android App 一键「清除记忆」。
+- **原生 Android 免 Root 随身注入器 V3.0**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.0 `.so` 与 16 款胶片模拟 LUT 包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 摘要）。
+- **Windows 实机兼容修复**：自动加载 `libusb-package`、兼容磁盘权限异常、修复 `PID 0x0336` 大文件 USB ZLP 拆包问题。
+- **全套工具链**（[`tools/`](tools/) & [`sd_pack/`](sd_pack/)）：只读 NVRAM/全分区备份工具（[`backup_camera.py`](tools/backup_camera.py) / [`dump_flash.py`](tools/dump_flash.py)）、S-Log3 `.cube` → 机内直出 `.zplook` 转换器（[`cube_to_zplook.py`](tools/cube_to_zplook.py)）、16 款胶片模拟 LUT 生成器与 8 款物理合成快门 WAV 生成器。
 
 ---
 
@@ -33,10 +36,10 @@
 
 ```text
 .
-├── addon/                 # A7R4 扩展菜单 C 源码（含新增 a7r4_persist 记忆模块）
-├── android_app/           # Android 原生免 Root 随身注入器 V2.0 源码与打包脚本
-├── toolkit/               # USB Service Mode 协议栈（含 Windows 兼容修复）与预编译 V2.0 .so
-├── tools/                 # 备份、.cube 转 .zplook、快门音效/LUT 生成、ziglang 交叉编译脚本
+├── addon/                 # A7R4 扩展菜单 V3.0 C 源码（含 persist / wifi_share / qr / share_web）
+├── android_app/           # Android 原生免 Root 随身注入器 V3.0 源码与打包脚本
+├── toolkit/               # USB Service Mode 协议栈（含 Windows 兼容修复）与预编译 V3.0 .so
+├── tools/                 # 备份、.cube 转 .zplook、快门音效/LUT 生成、ziglang V3.0 交叉编译脚本
 ├── sd_pack/               # 可直接拷入 SD 卡根目录的 SHUTTER_SFX/ 与 LUT/ 资源包
 ├── push_a7r4.py           # Windows / 跨平台一键注入入口（自动同步内置 LUT）
 ├── A7R4_Push_Win.bat      # Windows 一键双击注入脚本
@@ -52,25 +55,20 @@
 - 机型：**Sony A7R4（`ILCE-7RM4`，非 A7R4A）**，官方固件 **FW 1.20**。
 - 相机设置：`MENU → 设置 → USB 连接` 设为 **大容量存储（Mass Storage）**，电量 ≥ 40%。
 
-### 方式 A：Windows 电脑一键注入
+### 方式 A：Android 手机免 Root 随身注入（推荐）
+1. 前往 [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) 下载 **`A7R4-Injector-V3.0.apk`** 并安装到安卓手机（或本地执行 `python android_app/build_apk.py` 自行构建）。
+2. 双头 Type-C 数据线直连手机与相机 → 打开 **A7R4 注入器 V3.0** → 点击 **「一键注入 A7R4 拓展菜单 (V3.0)」** → 授予 USB 权限 → 3–5 秒注入完成。
+3. 拔线按 `MENU` 翻到最右侧第 7 类 **「拓展菜单」**：
+   - 第 1–5 页：自定义快门音、画幅遮罩、实时直出 LUT 与微调、焦点包围（全部自动记忆）；
+   - **第 6 页「无线快传相册」**：开启 `开 (5GHz 优先)` → 手机先扫左码连 Wi-Fi、再扫右码打开网页相册极速下原图！
+
+### 方式 B：Windows 电脑一键注入
 1. 安装依赖（Python 3.10+）：
    ```powershell
    python -m pip install -r requirements.txt
    ```
-2. 首次连接需用 [Zadig](https://zadig.akeo.ie/) 将 `054C:0CCA`（Mass Storage）和首次切入 Service Mode 后出现的 `054C:0336`（`Sony USB Device`）替换为 **WinUSB** 驱动（之后永久免配置）。
-3. 相机开机连线，双击 **`A7R4_Push_Win.bat`** 或执行：
-   ```powershell
-   python push_a7r4.py
-   ```
-4. 注入成功后直接拔线（不要关机），按相机 `MENU` 翻到最右侧第 7 类 **「拓展菜单」**。
-
-### 方式 B：Android 手机免 Root 随身注入
-1. 从 Release 下载或本地编译 `A7R4-Injector-V2.0.apk` 并安装到安卓手机：
-   ```powershell
-   # 需 JDK 17+ 与 Android SDK (platforms/android-34 + build-tools/34.0.0)
-   python android_app/build_apk.py
-   ```
-2. 用双头 Type-C 数据线直连手机与相机，打开 **A7R4 注入器 V2.0** → 点击 **「一键注入 A7R4 拓展菜单 (V2.0)」** → 系统弹窗授予 USB 权限 → 3–5 秒完成。
+2. 首次连接需用 [Zadig](https://zadig.akeo.ie/) 将 `054C:0CCA` 与切入服务模式后的 `054C:0336` 替换为 **WinUSB** 驱动（之后永久免配置）。
+3. 相机开机连线，双击 **`A7R4_Push_Win.bat`** 或执行 `python push_a7r4.py`。
 
 ### 方式 C：自定义 S-Log3 `.cube` 转机内直出 LUT
 ```powershell
@@ -78,11 +76,11 @@ python tools/cube_to_zplook.py --cine SL3SG3C.cube --sg3 SL3SG3.cube --name My70
 ```
 将 `sd_pack/LUT/` 和 `sd_pack/SHUTTER_SFX/` 复制到 SD 卡根目录，即可在拓展菜单第 2/3 页刷新加载。
 
-### 方式 D：从源码重新编译 V2.0 `addon_a7r4_stage2.so`
+### 方式 D：从源码重新编译 V3.0 `addon_a7r4_stage2.so`
 需自行从本机或官方 A7R4 FW 1.20 固件提取 `libc-2.11.2.so`、`libdl-2.11.2.so`、`libpthread-2.11.2.so` 放入 `fw_lib/`（本仓库不包含 Sony 版权固件文件）：
 ```powershell
 python -m pip install ziglang pyelftools
-python tools/build_v2_addon.py
+python tools/build_v3_addon.py
 ```
 
 ---
@@ -94,4 +92,5 @@ python tools/build_v2_addon.py
 - 致谢：
   - [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) — A7R4 扩展菜单主体与内核 LUT 移植
   - [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) — Sony USB Service Mode 协议（MIT）
+  - [nolan2628/ZVE10-Plugin](https://github.com/nolan2628/ZVE10-Plugin) — 无线快传相册与 BCM4339 5GHz AP 思路启发
   - A7R3 / A6400 / A7R4A 社区扩展菜单研究者们

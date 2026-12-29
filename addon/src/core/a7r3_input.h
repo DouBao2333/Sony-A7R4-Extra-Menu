@@ -70,6 +70,7 @@ void a7r3_input_on_suspend(void);
 void a7r3_input_on_resume(void);
 int  a7r3_input_take_ev_raw(unsigned *out_code, unsigned *out_w1, unsigned *out_w2);
 unsigned a7r3_input_native_activity_seq(void);
+unsigned a7r3_input_nav_key_press_seq(void);
 
 /* Inject native key press/release via OSAL input queue and snoop touch taps. */
 int  a7r3_input_send_key_click(unsigned key_code, unsigned hold_ms);

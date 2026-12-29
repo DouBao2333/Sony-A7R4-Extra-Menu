@@ -113,6 +113,7 @@ static volatile int g_dsw_pending;
 static unsigned long g_obj_base;
 static int g_tp_down;
 static volatile unsigned g_native_act_seq;
+static volatile unsigned g_nav_press_seq;
 
 static int is_ev_dial_code(unsigned code)
 {
@@ -345,6 +346,8 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
                 }
             }
             g_native_act_seq++;
+            if (w[2] == 1u)
+                g_nav_press_seq++;
             return rc;
         } else {
             if (g_swallow_touch) {
@@ -418,6 +421,8 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
                 }
             }
             g_native_act_seq++;
+            if (w[2] == 1u)
+                g_nav_press_seq++;
             return rc;
         }
     }
@@ -948,6 +953,11 @@ int a7r3_input_poll_touch(struct a7r3_touch_ev *out)
 unsigned a7r3_input_native_activity_seq(void)
 {
     return g_native_act_seq;
+}
+
+unsigned a7r3_input_nav_key_press_seq(void)
+{
+    return g_nav_press_seq;
 }
 
 int a7r3_input_send_raw(unsigned key_code, unsigned w1, unsigned w2, unsigned w3)

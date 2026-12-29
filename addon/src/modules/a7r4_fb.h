@@ -40,4 +40,10 @@ void a7r4_fb_pb_box_suppress(void);
 int  a7r4_fb_pb_box_is_suppressed(void);
 int  a7r4_fb_pb_box_is_active(void);
 
+/* High-speed 32-bit aligned rectangular RAM blit overlay (tear-free, instant restore). */
+void a7r4_fb_rect_overlay_show(unsigned x, unsigned y, unsigned w, unsigned h,
+                               const uint16_t *ram_pixels);
+void a7r4_fb_rect_overlay_hide(void);
+int  a7r4_fb_rect_overlay_is_active(void);
+
 #endif /* A7R4_FB_H_INC */

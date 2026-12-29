@@ -8,6 +8,7 @@
 #include "a7r4_lut.h"
 #include "a7r4_focus_bracket.h"
 #include "a7r4_persist.h"
+#include "a7r4_wifi_share.h"
 #include "a7r3_sys.h"
 
 /* Verified A7R3 v3.10 viewUnified2.so & libObj.so offsets */
@@ -87,7 +88,13 @@
 #define PROC_ID_EXT_FB_START       0x7f1a
 #define PROC_ID_EXT_FB_STOP        0x7f1b
 #define PROC_ID_EXT_LUT_ENABLE     0x7f1c
-#define PROC_ID_EXT_MAX            0x7f1c
+#define PROC_ID_EXT_WIFI_MODE      0x7f1d
+#define PROC_ID_EXT_WIFI_QR        0x7f1e
+#define PROC_ID_EXT_WIFI_PIN       0x7f1f
+#define PROC_ID_EXT_WIFI_RESCAN    0x7f20
+#define PROC_ID_EXT_WIFI_CRED      0x7f21
+#define PROC_ID_EXT_WIFI_STATUS    0x7f22
+#define PROC_ID_EXT_MAX            0x7f22
 
 /* Custom synthetic string resource IDs */
 #define STR_SYN_BASE              0x7f010000u
@@ -184,6 +191,31 @@
 #define STR_SYN_FB_CANCEL         0x7f0101e2u
 #define STR_SYN_LUT_EN_T          0x7f0101e4u
 #define STR_SYN_LUT_EN_G          0x7f0101e5u
+
+/* Page 6 「无线快传」 synthetic strings */
+#define STR_SYN_WIFI_MODE_T       0x7f010200u
+#define STR_SYN_WIFI_MODE_G       0x7f010201u
+#define STR_SYN_WIFI_QR_T         0x7f010202u
+#define STR_SYN_WIFI_QR_G         0x7f010203u
+#define STR_SYN_WIFI_PIN_T        0x7f010204u
+#define STR_SYN_WIFI_PIN_G        0x7f010205u
+#define STR_SYN_WIFI_SCAN_T       0x7f010206u
+#define STR_SYN_WIFI_SCAN_G       0x7f010207u
+#define STR_SYN_WIFI_CRED_T       0x7f010208u
+#define STR_SYN_WIFI_CRED_G       0x7f010209u
+#define STR_SYN_WIFI_STAT_T       0x7f01020au
+#define STR_SYN_WIFI_STAT_G       0x7f01020bu
+#define STR_SYN_WIFI_M0           0x7f010210u
+#define STR_SYN_WIFI_M1           0x7f010211u
+#define STR_SYN_WIFI_M2           0x7f010212u
+#define STR_SYN_WIFI_M3           0x7f010213u
+#define STR_SYN_WIFI_QR_SHOW      0x7f010214u
+#define STR_SYN_WIFI_QR_HIDE      0x7f010215u
+#define STR_SYN_WIFI_PIN_OFF      0x7f010216u
+#define STR_SYN_WIFI_PIN_ON       0x7f010217u
+#define STR_SYN_WIFI_SCAN_GO      0x7f010218u
+#define STR_SYN_WIFI_CRED_VAL     0x7f010219u
+#define STR_SYN_WIFI_STAT_VAL     0x7f01021au
 
 /* Exact 40-byte A7R3 CmnViewSettingNode layout */
 struct cmn_setting_prop_rec {
@@ -451,13 +483,70 @@ static void *g_p2_ptrs[6] = {
     &g_p2_nodes[3], &g_p2_nodes[4], &g_p2_nodes[5]
 };
 
-static struct cmn_setting_node g_page_nodes[5];
-static void *g_tab7_page_ptrs[5] = {
+static struct cmn_setting_node g_page_nodes[6];
+static void *g_tab7_page_ptrs[6] = {
     &g_page_nodes[0], &g_page_nodes[1], &g_page_nodes[2], &g_page_nodes[3],
-    &g_page_nodes[4]
+    &g_page_nodes[4], &g_page_nodes[5]
 };
 
 static struct cmn_setting_node g_tab7_node;
+
+/* =========================================================================
+ * Page 6 「无线快传相册」 declarations
+ * ========================================================================= */
+static struct cmn_setting_node g_p6_nodes[6];
+static void *g_p6_ptrs[6] = {
+    &g_p6_nodes[0], &g_p6_nodes[1], &g_p6_nodes[2],
+    &g_p6_nodes[3], &g_p6_nodes[4], &g_p6_nodes[5]
+};
+
+DECL_TOGGLE_ITEM(g_p6_wmode, STR_SYN_WIFI_MODE_T, STR_SYN_WIFI_MODE_G, PROC_ID_EXT_WIFI_MODE)
+DECL_TOGGLE_ITEM(g_p6_wqr,   STR_SYN_WIFI_QR_T,   STR_SYN_WIFI_QR_G,   PROC_ID_EXT_WIFI_QR)
+DECL_TOGGLE_ITEM(g_p6_wpin,  STR_SYN_WIFI_PIN_T,  STR_SYN_WIFI_PIN_G,  PROC_ID_EXT_WIFI_PIN)
+DECL_TOGGLE_ITEM(g_p6_wscan, STR_SYN_WIFI_SCAN_T, STR_SYN_WIFI_SCAN_G, PROC_ID_EXT_WIFI_RESCAN)
+DECL_TOGGLE_ITEM(g_p6_wcred, STR_SYN_WIFI_CRED_T, STR_SYN_WIFI_CRED_G, PROC_ID_EXT_WIFI_CRED)
+DECL_TOGGLE_ITEM(g_p6_wstat, STR_SYN_WIFI_STAT_T, STR_SYN_WIFI_STAT_G, PROC_ID_EXT_WIFI_STATUS)
+
+DECL_OPT_REC(g_opt_wm0, STR_SYN_WIFI_M0, STR_SYN_WIFI_MODE_G, 0u, 0u, A7R4_WIFI_MODE_OFF)
+DECL_OPT_REC(g_opt_wm1, STR_SYN_WIFI_M1, STR_SYN_WIFI_MODE_G, 0u, 0u, A7R4_WIFI_MODE_AP_5G)
+DECL_OPT_REC(g_opt_wm2, STR_SYN_WIFI_M2, STR_SYN_WIFI_MODE_G, 0u, 0u, A7R4_WIFI_MODE_AP_24G)
+DECL_OPT_REC(g_opt_wm3, STR_SYN_WIFI_M3, STR_SYN_WIFI_MODE_G, 0u, 0u, A7R4_WIFI_MODE_EXISTING)
+static struct cmn_setting_node g_wifi_mode_nodes[4];
+static void *g_wifi_mode_ptrs[4] = {
+    &g_wifi_mode_nodes[0], &g_wifi_mode_nodes[1], &g_wifi_mode_nodes[2], &g_wifi_mode_nodes[3]
+};
+
+DECL_OPT_REC(g_opt_wqr_show, STR_SYN_WIFI_QR_SHOW, STR_SYN_WIFI_QR_G, 0u, 0u, 1u)
+DECL_OPT_REC(g_opt_wqr_hide, STR_SYN_WIFI_QR_HIDE, STR_SYN_WIFI_QR_G, 0u, 0u, 0u)
+static struct cmn_setting_node g_wifi_qr_nodes[2];
+static void *g_wifi_qr_ptrs[2] = { &g_wifi_qr_nodes[0], &g_wifi_qr_nodes[1] };
+
+DECL_OPT_REC(g_opt_wpin_off, STR_SYN_WIFI_PIN_OFF, STR_SYN_WIFI_PIN_G, 0u, 0u, 0u)
+DECL_OPT_REC(g_opt_wpin_on,  STR_SYN_WIFI_PIN_ON,  STR_SYN_WIFI_PIN_G, 0u, 0u, 1u)
+static struct cmn_setting_node g_wifi_pin_nodes[2];
+static void *g_wifi_pin_ptrs[2] = { &g_wifi_pin_nodes[0], &g_wifi_pin_nodes[1] };
+
+DECL_OPT_REC(g_opt_wscan0, STR_SYN_WIFI_SCAN_GO, STR_SYN_WIFI_SCAN_G, 0u, 0u, 0u)
+DECL_OPT_REC(g_opt_wscan1, STR_SYN_FB_CANCEL,    STR_SYN_WIFI_SCAN_G, 0u, 0u, 1u)
+static struct cmn_setting_node g_wifi_scan_nodes[2];
+static void *g_wifi_scan_ptrs[2] = { &g_wifi_scan_nodes[0], &g_wifi_scan_nodes[1] };
+
+DECL_OPT_REC(g_opt_wcred0, STR_SYN_WIFI_CRED_VAL, STR_SYN_WIFI_CRED_G, 0u, 0u, 0u)
+DECL_OPT_REC(g_opt_wcred1, STR_SYN_WIFI_QR_SHOW,  STR_SYN_WIFI_CRED_G, 0u, 0u, 1u)
+static struct cmn_setting_node g_wifi_cred_nodes[2];
+static void *g_wifi_cred_ptrs[2] = { &g_wifi_cred_nodes[0], &g_wifi_cred_nodes[1] };
+
+DECL_OPT_REC(g_opt_wstat0, STR_SYN_WIFI_STAT_VAL, STR_SYN_WIFI_STAT_G, 0u, 0u, 0u)
+DECL_OPT_REC(g_opt_wstat1, STR_SYN_WIFI_QR_HIDE,  STR_SYN_WIFI_STAT_G, 0u, 0u, 1u)
+static struct cmn_setting_node g_wifi_stat_nodes[2];
+static void *g_wifi_stat_ptrs[2] = { &g_wifi_stat_nodes[0], &g_wifi_stat_nodes[1] };
+
+static const struct cmn_setting_prop_rec g_page6_recs[] = {
+    { 0x00, 0, STR_SYN_TAB_TITLE },
+    { 0x06, 0, STR_SYN_TAB_TITLE },
+    { 0x0b, 1, 6u },
+};
+static const struct cmn_setting_props g_page6_props = { g_page6_recs, 3 };
 
 /* =========================================================================
  * LUT pages (page 3 & 4) declarations
@@ -858,13 +947,36 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p5_nodes[3], node_vptr, g_fbr_go_ptrs,     2,                  &g_p5_fstart_props);
     zero_node(&g_p5_nodes[4], node_vptr, g_fbr_stopgo_ptrs, 2,                  &g_p5_fstop_props);
 
+    zero_node(&g_wifi_mode_nodes[0], node_vptr, NULL, 0, &g_opt_wm0_props);
+    zero_node(&g_wifi_mode_nodes[1], node_vptr, NULL, 0, &g_opt_wm1_props);
+    zero_node(&g_wifi_mode_nodes[2], node_vptr, NULL, 0, &g_opt_wm2_props);
+    zero_node(&g_wifi_mode_nodes[3], node_vptr, NULL, 0, &g_opt_wm3_props);
+    zero_node(&g_wifi_qr_nodes[0],   node_vptr, NULL, 0, &g_opt_wqr_show_props);
+    zero_node(&g_wifi_qr_nodes[1],   node_vptr, NULL, 0, &g_opt_wqr_hide_props);
+    zero_node(&g_wifi_pin_nodes[0],  node_vptr, NULL, 0, &g_opt_wpin_off_props);
+    zero_node(&g_wifi_pin_nodes[1],  node_vptr, NULL, 0, &g_opt_wpin_on_props);
+    zero_node(&g_wifi_scan_nodes[0], node_vptr, NULL, 0, &g_opt_wscan0_props);
+    zero_node(&g_wifi_scan_nodes[1], node_vptr, NULL, 0, &g_opt_wscan1_props);
+    zero_node(&g_wifi_cred_nodes[0], node_vptr, NULL, 0, &g_opt_wcred0_props);
+    zero_node(&g_wifi_cred_nodes[1], node_vptr, NULL, 0, &g_opt_wcred1_props);
+    zero_node(&g_wifi_stat_nodes[0], node_vptr, NULL, 0, &g_opt_wstat0_props);
+    zero_node(&g_wifi_stat_nodes[1], node_vptr, NULL, 0, &g_opt_wstat1_props);
+
+    zero_node(&g_p6_nodes[0], node_vptr, g_wifi_mode_ptrs, 4, &g_p6_wmode_props);
+    zero_node(&g_p6_nodes[1], node_vptr, g_wifi_qr_ptrs,   2, &g_p6_wqr_props);
+    zero_node(&g_p6_nodes[2], node_vptr, g_wifi_pin_ptrs,  2, &g_p6_wpin_props);
+    zero_node(&g_p6_nodes[3], node_vptr, g_wifi_scan_ptrs, 2, &g_p6_wscan_props);
+    zero_node(&g_p6_nodes[4], node_vptr, g_wifi_cred_ptrs, 2, &g_p6_wcred_props);
+    zero_node(&g_p6_nodes[5], node_vptr, g_wifi_stat_ptrs, 2, &g_p6_wstat_props);
+
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
     zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 6, &g_page3_props);
     zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 5, &g_page4_props);
     zero_node(&g_page_nodes[4], node_vptr, g_p5_ptrs, 5, &g_page5_props);
+    zero_node(&g_page_nodes[5], node_vptr, g_p6_ptrs, 6, &g_page6_props);
 
-    zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 5, &g_tab7_props);
+    zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 6, &g_tab7_props);
 }
 
 /* =========================================================================
@@ -1025,6 +1137,30 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_LUT_EN_G:    return "打开会加载 LUT 内核模块（可能导致相机偶发自动重启）；关闭则停用 LUT、恢复稳定";
     case STR_SYN_LUT_MODE_T:  return "LUT 工作模式";
     case STR_SYN_LUT_MODE_G:  return "选择 LUT 套用方式：经典 / 相对 / PP 叠加 / PP 日志";
+    /* ---- page 6 无线快传相册 ---- */
+    case STR_SYN_WIFI_MODE_T: return "无线快传相册";
+    case STR_SYN_WIFI_MODE_G: return "开启 5GHz/2.4GHz 机内热点与网页相册（手机扫码直下 JPG/ARW/MP4）";
+    case STR_SYN_WIFI_QR_T:   return "扫码二维码弹窗";
+    case STR_SYN_WIFI_QR_G:   return "显示或隐藏屏幕双二维码卡片（隐藏后后台继续高速传图）";
+    case STR_SYN_WIFI_PIN_T:  return "网页访问密码";
+    case STR_SYN_WIFI_PIN_G:  return "可选开启随机 6 位访问码（扫码可免输，手动打开需输入）";
+    case STR_SYN_WIFI_SCAN_T: return "刷新双卡槽相册";
+    case STR_SYN_WIFI_SCAN_G: return "重新扫描卡槽1/卡槽2中的最新照片与视频";
+    case STR_SYN_WIFI_CRED_T: return "热点名称与密码";
+    case STR_SYN_WIFI_CRED_G: return "默认热点 A7R4-Share / 密码 12345678（选“显示”可弹出二维码）";
+    case STR_SYN_WIFI_STAT_T: return "快传运行状态";
+    case STR_SYN_WIFI_STAT_G: return "显示当前频段与网页地址（http://IP:8080）";
+    case STR_SYN_WIFI_M0:     return "关";
+    case STR_SYN_WIFI_M1:     return "开 (5GHz 优先)";
+    case STR_SYN_WIFI_M2:     return "开 (2.4GHz 兼容)";
+    case STR_SYN_WIFI_M3:     return "仅网页 (已有Wi-Fi)";
+    case STR_SYN_WIFI_QR_SHOW: return "显示";
+    case STR_SYN_WIFI_QR_HIDE: return "隐藏";
+    case STR_SYN_WIFI_PIN_OFF: return "免密 (热点已加密)";
+    case STR_SYN_WIFI_PIN_ON:  return "开启随机 6 位 PIN";
+    case STR_SYN_WIFI_SCAN_GO: return "立即刷新";
+    case STR_SYN_WIFI_CRED_VAL: return a7r4_wifi_share_cred_text();
+    case STR_SYN_WIFI_STAT_VAL: return a7r4_wifi_share_status_text();
     /* ---- page 5 焦点包围 ---- */
     case STR_SYN_FB_COUNT_T:  return "焦点包围张数";
     case STR_SYN_FB_COUNT_G:  return "设置焦点包围拍摄的张数（3-30 张）";
@@ -1187,11 +1323,11 @@ __attribute__((noinline))
 static void tab7_text_setstr_hook(void *sprite, unsigned res_id)
 {
     if ((g_tab7_opt_mask & 1u) &&
-        res_id >= STR_SYN_BASE && res_id <= 0x7f0101ffu && g_real_text_setstr_cstr) {
+        res_id >= STR_SYN_BASE && res_id <= 0x7f0103ffu && g_real_text_setstr_cstr) {
         const char *utf8 = lookup_synthetic_utf8(res_id);
         if (utf8) {
-            static uint8_t txt_logged[64];
-            unsigned tb = res_id & 0x1ffu;
+            static uint8_t txt_logged[128];
+            unsigned tb = res_id & 0x3ffu;
             if (!(txt_logged[tb >> 3] & (uint8_t)(1u << (tb & 7u)))) {
                 txt_logged[tb >> 3] |= (uint8_t)(1u << (tb & 7u));
                 a7r3_log_hex("SDK_LUT_TXT=", (unsigned long)res_id);
@@ -1271,16 +1407,20 @@ static void tab7_mlt_ensure_root(void *self)
         /* Already extended by a previous addon instance (same boot, no restore)?
          * Adopt the existing 7-child tree instead of bailing out. */
         if (n->count == 7 && n->children && a7r3_pm_readable(n->children, 7u * 4u)) {
-            void *seventh = n->children[6];
             for (i = 0u; i < 6u; i++)
                 g_mlt_root_children7[i] = n->children[i];
-            g_mlt_root_children7[6] = seventh;
+            g_mlt_root_children7[6] = &g_tab7_node;
             g_mlt_root = n;
             g_mlt_root_orig_children = NULL;
+            g_tab7_node.parent = n;
+            g_tab7_node.physical = 7;
+            g_tab7_node.selectable = 7;
+            g_tab7_node.state = 1u;
+            tab7_link_tree(&g_tab7_node, (n->depth >= 0 && n->depth < 16) ? (n->depth + 1) : 1);
             a7r3_dsb();
             n->children = g_mlt_root_children7;
             a7r3_dsb();
-            a7r3_log_hex("SDK_TAB7_MLTROOT_ADOPT=", (unsigned long)(uintptr_t)seventh);
+            a7r3_log_hex("SDK_TAB7_MLTROOT_ADOPT=", (unsigned long)(uintptr_t)&g_tab7_node);
             return;
         }
         if (n->count != 6 || !n->children || !a7r3_pm_readable(n->children, 6u * 4u))
@@ -1556,6 +1696,20 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
         case PROC_ID_EXT_FB_STOP:
             *out_val = 0;
             return 1;
+        case PROC_ID_EXT_WIFI_MODE:
+            *out_val = a7r4_wifi_share_get_mode();
+            return 1;
+        case PROC_ID_EXT_WIFI_QR:
+            *out_val = a7r4_wifi_share_get_qr_visible() ? 1 : 0;
+            return 1;
+        case PROC_ID_EXT_WIFI_PIN:
+            *out_val = a7r4_wifi_share_get_pin_enabled() ? 1 : 0;
+            return 1;
+        case PROC_ID_EXT_WIFI_RESCAN:
+        case PROC_ID_EXT_WIFI_CRED:
+        case PROC_ID_EXT_WIFI_STATUS:
+            *out_val = 0;
+            return 1;
         default:
             *out_val = 0;
             return 1;
@@ -1685,6 +1839,27 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             if (val == 0)
                 a7r4_fbr_stop();
             return 1;
+        case PROC_ID_EXT_WIFI_MODE:
+            a7r4_wifi_share_set_mode(val);
+            return 1;
+        case PROC_ID_EXT_WIFI_QR:
+            a7r4_wifi_share_set_qr_visible(val ? 1 : 0);
+            return 1;
+        case PROC_ID_EXT_WIFI_PIN:
+            a7r4_wifi_share_set_pin_enabled(val ? 1 : 0);
+            return 1;
+        case PROC_ID_EXT_WIFI_RESCAN:
+            if (val == 0)
+                a7r4_wifi_share_rescan();
+            return 1;
+        case PROC_ID_EXT_WIFI_CRED:
+            if (val == 1)
+                a7r4_wifi_share_set_qr_visible(1);
+            return 1;
+        case PROC_ID_EXT_WIFI_STATUS:
+            if (val == 1)
+                a7r4_wifi_share_set_qr_visible(0);
+            return 1;
         default:
             return 1;
         }
@@ -1803,6 +1978,7 @@ static int mgr_exec_hook(void *mgr, int proc_id)
             a7r3_shutter_sfx_reset();
             a7r4_lut_reset();
             a7r4_fbr_reset();
+            a7r4_wifi_share_set_mode(A7R4_WIFI_MODE_OFF);
             a7r4_persist_clear();
             return 1;
         default:

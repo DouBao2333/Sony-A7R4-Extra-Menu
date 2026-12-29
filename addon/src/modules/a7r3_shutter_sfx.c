@@ -1,5 +1,6 @@
 #include "a7r3_shutter_sfx.h"
 #include "a7r3_input.h"
+#include "a7r4_wifi_share.h"
 #include "a7r3_sys.h"
 
 /* Verified A7R3 v3.10 libObj.so offsets (ObjStillRecorder, MWF::ObjMsg & ObjSystemSound) */
@@ -956,6 +957,7 @@ static void reinit_adf_after_resume(void)
 __attribute__((noinline))
 static int syssnd_on_stopping_hook(void *self)
 {
+    a7r4_wifi_share_shutdown();
     a7r3_input_on_shutdown();
     return g_real_syssnd_stop(self);
 }
@@ -966,6 +968,7 @@ static int syssnd_on_suspending_hook(void *self)
     g_suspend_seen = 1;
     g_applied_vol = 0xffu;
     g_applied_kind = 0xffu;
+    a7r4_wifi_share_shutdown();
     a7r3_input_on_suspend();
     a7r3_dsb();
     a7r3_log_hex("SDK_SFX_SUSPEND=", 1UL);

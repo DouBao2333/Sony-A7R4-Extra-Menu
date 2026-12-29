@@ -30,7 +30,7 @@ public final class A7r4Injector {
     private static final Pattern SUMMARY_PAT = Pattern.compile(
             "A7R4_SELFTEST_PASS|A7R4_CHK_BAD=.*|SDK_SFX_INSTALL_OK|A7R4_SFX_SEL=.*|A7R4_MASK_INSTALLED=.*|"
                     + "A7R4_PBCTX_INSTALLED=.*|A7R4_GESTURE_ON=.*|SDK_TAB7_INSTALLED=.*|"
-                    + "A7R4_TAB7_INSTALL_RC=.*|SDK_KMOD=.*|A7R4_LUT_.*|SDK_LUT_.*|LUTDBG_ABI=.*|A7R4_CFG_.*");
+                    + "A7R4_TAB7_INSTALL_RC=.*|SDK_KMOD=.*|A7R4_LUT_.*|SDK_LUT_.*|LUTDBG_ABI=.*|A7R4_CFG_.*|A7R4_WIFI_.*");
 
     public static final class InjectConfig {
         public boolean pushBuiltinLut = true;

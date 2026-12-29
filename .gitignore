@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 .zig-cache/
 build_v2/
+build_v3/
 android_app/build/
 android_app/*.jks
 android-sdk/
@@ -11,5 +12,6 @@ backup/
 toolkit/firmware/
 *.img
 *.apk
+*.idsig
 *.log
 .env.local
