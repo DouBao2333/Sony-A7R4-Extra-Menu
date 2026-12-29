@@ -1,0 +1,15 @@
+# Local caches, build artifacts, SDKs, keys & private camera backups
+__pycache__/
+*.pyc
+.zig-cache/
+build_v2/
+android_app/build/
+android_app/*.jks
+android-sdk/
+fw_lib/
+backup/
+toolkit/firmware/
+*.img
+*.apk
+*.log
+.env.local
