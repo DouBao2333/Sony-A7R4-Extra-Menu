@@ -36,6 +36,10 @@
 #define SHUT_RDWR      2
 
 #define POLLIN         0x0001
+#define POLLOUT        0x0004
+#define EINTR          4
+#define EAGAIN         11
+#define EWOULDBLOCK    11
 #define F_OK           0
 #define X_OK           1
 #define SEEK_SET       0
@@ -96,9 +100,12 @@ struct a7_dirent64 {
     char     d_name[1];
 };
 
-/* glibc 2.11 pthread_mutex_t on ARM32 is 24 bytes (6 words), zero-initialized */
+/* glibc 2.11 pthread_mutex_t on ARM32 is 24 bytes (6 words), zero-initialized;
+ * pthread_attr_t on ARM32 is 36 bytes (9 words). */
 typedef struct { uint32_t opaque[6]; } a7_mutex_t;
+typedef struct { uint32_t opaque[9]; } a7_pthread_attr_t;
 
+extern int   *__errno_location(void);
 extern void  *dlsym(void *handle, const char *symbol);
 extern int    socket(int domain, int type, int protocol);
 extern int    bind(int fd, const struct a7_sockaddr *addr, uint32_t len);
@@ -149,6 +156,9 @@ extern long   syscall(long number, ...);
 extern int    pthread_create(unsigned long *tid, const void *attr,
                              void *(*fn)(void *), void *arg);
 extern int    pthread_detach(unsigned long tid);
+extern int    pthread_attr_init(a7_pthread_attr_t *attr);
+extern int    pthread_attr_setstacksize(a7_pthread_attr_t *attr, size_t stacksize);
+extern int    pthread_attr_destroy(a7_pthread_attr_t *attr);
 extern int    pthread_mutex_lock(a7_mutex_t *m);
 extern int    pthread_mutex_unlock(a7_mutex_t *m);
 
@@ -164,6 +174,7 @@ typedef int (*fn_load_drv_bcm_t)(uint8_t mfg_mode, uint8_t pwr_mode, uint8_t fla
 typedef int (*fn_unload_drv_bcm_t)(void);
 typedef int (*fn_get_bcmdhd_args_t)(uint8_t pwr_mode, char *out_buf,
                                     uint8_t mfg_mode, char flag4, uint8_t flag5);
+typedef int (*fn_wlan_max_perf_t)(void);
 
 typedef uint32_t (*fn_fsys_mounts_t)(void);
 typedef int      (*fn_fsys_find_first_t)(const char *pattern, uint32_t attr_mask, void *find_info);
@@ -204,7 +215,7 @@ typedef int (*fn_upm_clr_dis_apo_t)(uint32_t id);
 typedef struct {
     uint32_t id;
     uint8_t  kind;     /* 1=jpg, 2=arw, 3=mp4 */
-    uint8_t  slot;     /* 1=Slot1(A:), 2=Slot2(B:) */
+    uint8_t  slot;     /* 1=Slot1(B:), 2=Slot2(A:) */
     uint16_t year;
     uint8_t  month, day, hour, min, sec;
     uint64_t size;
@@ -213,18 +224,26 @@ typedef struct {
 } share_media_t;
 
 static a7_mutex_t g_ctl_mtx;
+static a7_mutex_t g_req_mtx;
+static a7_mutex_t g_ov_mtx;
 static a7_mutex_t g_fs_mtx;
 static a7_mutex_t g_media_mtx;
 static a7_mutex_t g_card_mtx;
+static a7_mutex_t g_http_mtx;
 
 static volatile int g_inited;
 static volatile int g_want_mode;
 static volatile int g_active_mode;
+static volatile unsigned g_req_gen;
+static volatile int g_worker_running;
 static volatile int g_qr_visible;
 static volatile int g_pin_enabled;
 static volatile int g_worker_cancel;
 static volatile int g_worker_busy;
 static volatile int g_http_running;
+static volatile unsigned g_http_gen;
+static volatile int g_http_clients;
+static volatile int g_http_file_streams;
 static volatile int g_listen_fd = -1;
 static volatile int g_rescan_req;
 static volatile unsigned g_qr_shown_ms;
@@ -234,6 +253,8 @@ static uint16_t g_card_ram[A7R4_QR_CARD_W * A7R4_QR_CARD_H] __attribute__((align
 static int  g_wpa_pid = -1;
 static int  g_dhcpd_pid = -1;
 static int  g_hw_owned;
+static int  g_hw_opmode2;
+static int  g_hw_used_stock_start;
 static int  g_ap_started;
 static uint32_t g_upm_id;
 static int  g_upm_locked;
@@ -565,61 +586,112 @@ static void rmmod_retry(const char *mod, const char *sys_path)
     }
 }
 
+static int spawn_small_thread(void *(*fn)(void *), void *arg)
+{
+    a7_pthread_attr_t attr;
+    unsigned long tid = 0u;
+    int rc;
+    if (pthread_attr_init(&attr) == 0) {
+        (void)pthread_attr_setstacksize(&attr, 262144u);
+        rc = pthread_create(&tid, &attr, fn, arg);
+        (void)pthread_attr_destroy(&attr);
+    } else {
+        rc = pthread_create(&tid, NULL, fn, arg);
+    }
+    if (rc == 0)
+        (void)pthread_detach(tid);
+    return rc;
+}
+
 static void run_wl_preinit(void)
 {
     if (access("/usr/bin/wl", X_OK) != 0) return;
-    /* Single fork via /bin/sh: avoids 5x im.elf fork overhead (~1.5s saved).
-     * Lock CN high-power 5GHz band (Ch149-165), disable power-save & MPC. */
+    /* Single fork via /bin/sh:
+     * 1) MUST set country CN via wl ioctl to unlock 5GHz Ch149/Ch36 AP beacon
+     *    (camera has no crda daemon, so wpa.conf country= alone cannot unlock XR NVRAM).
+     * 2) Cap 5GHz at 20/40MHz (bw_cap 5g 3) + dynamic_bw 0 + roam_off 1 + txbf 0
+     *    for rock-solid 5GHz streaming without VHT 80MHz disconnects. */
     {
         const char *const argv[] = {
             "/bin/sh", "-c",
             "/usr/bin/wl -i wlan0 mpc 0;"
             "/usr/bin/wl -i wlan0 PM 0;"
             "/usr/bin/wl -i wlan0 country CN || /usr/bin/wl -i wlan0 country US;"
-            "/usr/bin/wl -i wlan0 dynamic_bw 1;"
-            "/usr/bin/wl -i wlan0 bw_cap 5g 7",
+            "/usr/bin/wl -i wlan0 roam_off 1;"
+            "/usr/bin/wl -i wlan0 dynamic_bw 0;"
+            "/usr/bin/wl -i wlan0 bw_cap 5g 3;"
+            "/usr/bin/wl -i wlan0 txbf 0;"
+            "/usr/bin/wl -i wlan0 stbc_tx 0",
             NULL
         };
         (void)run_wait(argv, NET_WL_LOG, 2000);
     }
 }
 
-static void run_wl_post_ap(void)
+static void run_wl_post_ap(int is_5g)
 {
     if (access("/usr/bin/wl", X_OK) != 0) return;
     {
-        const char *const argv[] = {
-            "/bin/sh", "-c",
-            "/usr/bin/wl -i wlan0 PM 0;"
-            "/usr/bin/wl -i wlan0 mpc 0;"
-            "/usr/bin/wl -i wlan0 frameburst 1",
-            NULL
-        };
+        const char *cmd = is_5g
+            ? "/usr/bin/wl -i wlan0 PM 0;"
+              "/usr/bin/wl -i wlan0 mpc 0;"
+              "/usr/bin/wl -i wlan0 frameburst 1;"
+              "/usr/bin/wl -i wlan0 bcn_timeout 20;"
+              "/usr/bin/wl -i wlan0 ampdu_rts 0;"
+              "/usr/bin/wl -i wlan0 txpwr1 -1"
+            : "/usr/bin/wl -i wlan0 PM 0;"
+              "/usr/bin/wl -i wlan0 mpc 0;"
+              "/usr/bin/wl -i wlan0 frameburst 1;"
+              "/usr/bin/wl -i wlan0 bcn_timeout 20;"
+              "/usr/bin/wl -i wlan0 txpwr1 -1";
+        const char *const argv[] = { "/bin/sh", "-c", cmd, NULL };
         (void)run_wait(argv, NET_WL_LOG, 1500);
+    }
+}
+
+static void upgrade_nvram_to_high_power(char *args_buf, size_t cap)
+{
+    /* Keep the exact per-unit region calibration index (_XX.txt) returned by
+     * Sony's get_bcmdhd_insmod_args(), only upgrading L_L/L_H to H_H if present. */
+    const char *p = strstr(args_buf, "bcm4339_");
+    char idx[4];
+    char cand[128];
+    if (!p || strlen(p) < 18u) return;
+    /* Match bcm4339_X_X_NN.txt */
+    if (p[8] != 'H' && p[8] != 'L') return;
+    if (p[9] != '_' || (p[10] != 'H' && p[10] != 'L') || p[11] != '_') return;
+    if (p[12] < '0' || p[12] > '9' || p[13] < '0' || p[13] > '9') return;
+    idx[0] = p[12];
+    idx[1] = p[13];
+    idx[2] = '\0';
+    snprintf(cand, sizeof(cand),
+             "/usr/share/network/nvram/2_4GHz_high_5GHz_high/bcm4339_H_H_%s.txt", idx);
+    if (access(cand, F_OK) == 0 && access("/usr/wlan/bcm/bcm4339.bin", F_OK) == 0) {
+        snprintf(args_buf, cap,
+                 "firmware_path=/usr/wlan/bcm/bcm4339.bin nvram_path=%s", cand);
     }
 }
 
 static int load_bcm4339_kmods(fn_get_bcmdhd_args_t fn_args)
 {
-    char orig_args[160];
-    char mod_args[224];
+    char orig_args[192];
+    char mod_args[256];
     int l2, l3, l4, l5, l6;
 
-    /* Prefer A7R4 stock dual high-power NVRAM (2.4GHz high + 5GHz high) for rock-solid link */
-    if (access("/usr/share/network/nvram/2_4GHz_high_5GHz_high/bcm4339_H_H_09.txt", F_OK) == 0 &&
-        access("/usr/wlan/bcm/bcm4339.bin", F_OK) == 0) {
+    orig_args[0] = '\0';
+    if (fn_args) {
+        if (fn_args(0u, orig_args, 0u, 0, 0u) != 0 || !orig_args[0])
+            (void)fn_args(1u, orig_args, 0u, 0, 0u);
+    }
+    if (orig_args[0]) {
+        upgrade_nvram_to_high_power(orig_args, sizeof(orig_args));
+    } else {
         snprintf(orig_args, sizeof(orig_args),
                  "firmware_path=/usr/wlan/bcm/bcm4339.bin "
                  "nvram_path=/usr/share/network/nvram/2_4GHz_high_5GHz_high/bcm4339_H_H_09.txt");
-    } else {
-        orig_args[0] = '\0';
-        if (!fn_args || fn_args(1u, orig_args, 0u, 0, 0u) != 0 || !orig_args[0]) {
-            snprintf(orig_args, sizeof(orig_args),
-                     "firmware_path=/usr/wlan/bcm/bcm4339.bin "
-                     "nvram_path=/usr/share/network/nvram/2_4GHz_high_5GHz_high/bcm4339_H_H_09.txt");
-        }
     }
-    snprintf(mod_args, sizeof(mod_args), "%s op_mode=2", orig_args);
+    /* op_mode=2 (SoftAP) + dhd_slpauto=0 (disable SDIO auto-sleep stalls on 5GHz) */
+    snprintf(mod_args, sizeof(mod_args), "%s op_mode=2 dhd_slpauto=0", orig_args);
 
     l2 = (access("/sys/module/compat", F_OK) == 0) ? 0 : insmod_file("/usr/kmod/compat.ko", "");
     l3 = (access("/sys/module/cfg80211", F_OK) == 0) ? 0 : insmod_file("/usr/kmod/cfg80211.ko", "ieee80211_regdom=CN");
@@ -642,23 +714,33 @@ static int hw_power_up_ap(void)
     fn_load_drv_bcm_t fn_ld;
     fn_unload_drv_bcm_t fn_unld;
     fn_get_bcmdhd_args_t fn_args;
+    fn_wlan_max_perf_t fn_maxperf;
     int i;
+
+    /* Hot-switch fast path: BCM4339 is already up in op_mode=2!
+     * Never unload/reload bcmdhd kmods when switching 5GHz <-> 2.4GHz. */
+    if (has_net_if("wlan0") && g_hw_opmode2) {
+        run_wl_preinit();
+        return 0;
+    }
 
     if (has_net_if("wlan0")) {
         run_wl_preinit();
         return 0;
     }
 
-    fn_init  = (fn_init_wlan_t)dlsym(NULL, "_Z14initializeWlanv");
-    fn_start = (fn_start_wlan_t)dlsym(NULL, "_Z9startWlanbhh");
-    fn_stop  = (fn_stop_wlan_t)dlsym(NULL, "_Z8stopWlanb");
-    fn_port  = (fn_port_start_bcm_t)dlsym(NULL, "_Z26setPortToStartWlan_bcm4339v");
-    fn_pstop = (fn_port_stop_bcm_t)dlsym(NULL, "_Z25setPortToStopWlan_bcm4339v");
-    fn_ld    = (fn_load_drv_bcm_t)dlsym(NULL, "_Z27loadWlanHostDrivers_bcm4339bhh");
-    fn_unld  = (fn_unload_drv_bcm_t)dlsym(NULL, "_Z29unloadWlanHostDrivers_bcm4339v");
-    fn_args  = (fn_get_bcmdhd_args_t)dlsym(NULL, "_Z22get_bcmdhd_insmod_argshPcbch");
+    fn_init    = (fn_init_wlan_t)dlsym(NULL, "_Z14initializeWlanv");
+    fn_start   = (fn_start_wlan_t)dlsym(NULL, "_Z9startWlanbhh");
+    fn_stop    = (fn_stop_wlan_t)dlsym(NULL, "_Z8stopWlanb");
+    fn_port    = (fn_port_start_bcm_t)dlsym(NULL, "_Z26setPortToStartWlan_bcm4339v");
+    fn_pstop   = (fn_port_stop_bcm_t)dlsym(NULL, "_Z25setPortToStopWlan_bcm4339v");
+    fn_ld      = (fn_load_drv_bcm_t)dlsym(NULL, "_Z27loadWlanHostDrivers_bcm4339bhh");
+    fn_unld    = (fn_unload_drv_bcm_t)dlsym(NULL, "_Z29unloadWlanHostDrivers_bcm4339v");
+    fn_args    = (fn_get_bcmdhd_args_t)dlsym(NULL, "_Z22get_bcmdhd_insmod_argshPcbch");
+    fn_maxperf = (fn_wlan_max_perf_t)dlsym(NULL, "_Z33WlanResourceSetMaxPerformanceModev");
 
     g_hw_owned = 1;
+    g_hw_used_stock_start = 0;
 
     /* Fast path: port power-on + custom op_mode=2 kmods */
     if (fn_port) {
@@ -666,6 +748,8 @@ static int hw_power_up_ap(void)
             for (i = 0; i < 60; i++) {
                 if (g_worker_cancel) return -2;
                 if (has_net_if("wlan0")) {
+                    g_hw_opmode2 = 1;
+                    if (fn_maxperf) (void)fn_maxperf();
                     run_wl_preinit();
                     return 0;
                 }
@@ -683,6 +767,7 @@ static int hw_power_up_ap(void)
             (void)fn_init();
             (void)fn_start(0u, 1u, 0u);
         }
+        g_hw_used_stock_start = 1;
     } else if (fn_port && fn_ld) {
         (void)fn_port();
         (void)fn_ld(0u, 1u, 0u);
@@ -696,7 +781,10 @@ static int hw_power_up_ap(void)
     if (!has_net_if("wlan0"))
         return -1;
 
-    if (fn_stop) (void)fn_stop(0u);
+    if (fn_stop && g_hw_used_stock_start) {
+        (void)fn_stop(0u);
+        g_hw_used_stock_start = 0;
+    }
     if (access("/sys/module/bcmdhd", F_OK) == 0 && fn_unld) (void)fn_unld();
     if (fn_pstop) (void)fn_pstop();
     usleep(350000u);
@@ -707,6 +795,8 @@ static int hw_power_up_ap(void)
         for (i = 0; i < 40; i++) {
             if (g_worker_cancel) return -2;
             if (has_net_if("wlan0")) {
+                g_hw_opmode2 = 1;
+                if (fn_maxperf) (void)fn_maxperf();
                 run_wl_preinit();
                 return 0;
             }
@@ -722,18 +812,25 @@ static void hw_power_down_ap(void)
     fn_port_stop_bcm_t fn_pstop;
     if (!g_hw_owned && !g_ap_started)
         return;
-    if (has_net_if("wlan0"))
+    if (has_net_if("wlan0")) {
         set_if_down("wlan0");
+        usleep(150000u);
+    }
     fn_stop  = (fn_stop_wlan_t)dlsym(NULL, "_Z8stopWlanb");
     fn_pstop = (fn_port_stop_bcm_t)dlsym(NULL, "_Z25setPortToStopWlan_bcm4339v");
-    if (fn_stop) (void)fn_stop(0u);
+    /* Only call Sony's stopWlan() if we actually started via startWlan();
+     * calling stopWlan() on a custom-insmod session can deadlock WlanResource! */
+    if (g_hw_used_stock_start && fn_stop)
+        (void)fn_stop(0u);
+    /* Unload only the SDIO/BCM4339 stack; keep cfg80211/compat resident to avoid
+     * Linux 3.0.27-rt106 cfg80211 unregister deadlocks and speed up next start. */
     rmmod_retry("bcmdhd",       "/sys/module/bcmdhd");
     rmmod_retry("mmcioWrapper", "/sys/module/mmcioWrapper");
     rmmod_retry("mmc_core",     "/sys/module/mmc_core");
-    rmmod_retry("cfg80211",     "/sys/module/cfg80211");
-    rmmod_retry("compat",       "/sys/module/compat");
     if (fn_pstop) (void)fn_pstop();
     g_hw_owned = 0;
+    g_hw_opmode2 = 0;
+    g_hw_used_stock_start = 0;
     g_ap_started = 0;
 }
 
@@ -820,17 +917,24 @@ static int start_wifi_ap(int prefer_5g, char *out_band, size_t band_cap)
 
         if (g_worker_cancel) return -3;
 
-        /* Use clean native SoftAP (mode=2) directly instead of P2P_GROUP_ADD:
-         * avoids 3-4s P2P timeout and prevents BCM4339 SoftAP+P2P instability. */
+        /* Use clean native SoftAP (mode=2) with A7R4-verified wpa_supplicant fields:
+         * global: disable_scan_offload, disassoc_low_ack, max_num_sta, beacon_int, dtim_period
+         * network block: ap_max_inactivity (strictly inside network={}) */
         snprintf(conf, sizeof(conf),
                  "ctrl_interface=%s\n"
                  "ap_scan=2\n"
                  "p2p_disabled=1\n"
+                 "disable_scan_offload=1\n"
+                 "disassoc_low_ack=0\n"
+                 "max_num_sta=4\n"
+                 "beacon_int=100\n"
+                 "dtim_period=1\n"
                  "country=%s\n"
                  "network={\n"
                  "    ssid=\"%s\"\n"
                  "    mode=2\n"
                  "    frequency=%u\n"
+                 "    ap_max_inactivity=300\n"
                  "    key_mgmt=WPA-PSK\n"
                  "    proto=RSN\n"
                  "    pairwise=CCMP\n"
@@ -852,7 +956,10 @@ static int start_wifi_ap(int prefer_5g, char *out_band, size_t band_cap)
         }
 
         for (i = 0; i < 55; i++) {
-            if (g_worker_cancel) return -3;
+            if (g_worker_cancel) {
+                kill_proc(&g_wpa_pid);
+                return -3;
+            }
             if (!pid_alive(g_wpa_pid)) { g_wpa_pid = -1; failed = 1; break; }
             if (file_has_substr(NET_WPA_LOG, "Failed to start AP") ||
                 file_has_substr(NET_WPA_LOG, "Failed to set channel")) {
@@ -917,7 +1024,7 @@ static int start_wifi_ap(int prefer_5g, char *out_band, size_t band_cap)
         }
     }
 
-    run_wl_post_ap();
+    run_wl_post_ap(active_ch >= 36u ? 1 : 0);
     g_ap_started = 1;
     snprintf(out_band, band_cap, "%s Ch%u", (active_ch >= 36u) ? "5GHz" : "2.4GHz", active_ch);
     log_msg("AP_READY", out_band);
@@ -940,15 +1047,28 @@ static int detect_existing_ip(char *out_ip, size_t cap)
     return 0;
 }
 
-static void stop_wifi_ap(void)
+static void stop_wifi_ap_daemons(void)
 {
+    /* Stop user-space AP daemons only, keeping bcmdhd/SDIO hardware alive for
+     * instant tear-free 5GHz <-> 2.4GHz hot band switching. */
     kill_proc(&g_dhcpd_pid);
     kill_proc(&g_wpa_pid);
-    hw_power_down_ap();
+    if (has_net_if("wlan0")) {
+        set_if_down("wlan0");
+        usleep(120000u);
+    }
+    (void)unlink(NET_WPA_RUN_DIR "/wlan0");
     (void)unlink(NET_WPA_CONF);
     (void)unlink(NET_DHCPD_CONF);
     (void)unlink(NET_DHCPD_LEASES);
     (void)unlink(NET_DHCPD_PID);
+    g_ap_started = 0;
+}
+
+static void stop_wifi_ap(void)
+{
+    stop_wifi_ap_daemons();
+    hw_power_down_ap();
 }
 
 /* =========================================================================
@@ -1083,7 +1203,8 @@ static void do_media_rescan(void)
 
             if ((drives & (1u << d)) == 0u) continue;
             drv = (char)('A' + d);
-            slot = (drv == 'B') ? 2u : 1u;
+            /* On Sony A7R4 (ILCE-7RM4), Fsys drive B: is physical Slot 1 and A: is Slot 2 */
+            slot = (drv == 'A') ? 2u : 1u;
 
             snprintf(clip_dir, sizeof(clip_dir), "%c:/PRIVATE/M4ROOT/CLIP", drv);
             scan_dir_media(clip_dir, slot, fi_file, tmp, &cnt);
@@ -1129,8 +1250,10 @@ static void do_media_rescan(void)
 
 static int fsys_read_chunk(const char *path, uint64_t off, void *buf, uint32_t len, uint32_t *out_got)
 {
-    int fh = -1, rc;
+    int fh = -1, rc = 0;
     int64_t pos = 0;
+    uint32_t total = 0u;
+    uint8_t *dst = (uint8_t *)buf;
     *out_got = 0u;
     pthread_mutex_lock(&g_fs_mtx);
     resolve_fsys_syms();
@@ -1145,11 +1268,17 @@ static int fsys_read_chunk(const char *path, uint64_t off, void *buf, uint32_t l
     }
     if (off > 0u && g_fs_seek)
         (void)g_fs_seek(fh, (int64_t)off, SEEK_SET, &pos);
-    rc = g_fs_read(fh, buf, len);
+    while (total < len) {
+        uint32_t want = len - total;
+        if (want > 65536u) want = 65536u;
+        rc = g_fs_read(fh, dst + total, want);
+        if (rc <= 0) break;
+        total += (uint32_t)rc;
+    }
     (void)g_fs_close(fh);
     pthread_mutex_unlock(&g_fs_mtx);
-    if (rc > 0) *out_got = (uint32_t)rc;
-    return (rc >= 0) ? 0 : -3;
+    *out_got = total;
+    return (total > 0u || rc == 0) ? 0 : -3;
 }
 
 /* =========================================================================
@@ -1159,10 +1288,32 @@ static int send_all(int fd, const void *buf, size_t len)
 {
     const uint8_t *p = (const uint8_t *)buf;
     size_t off = 0u;
+    int stalls = 0;
     while (off < len) {
-        long w = send(fd, p + off, len - off, MSG_NOSIGNAL);
-        if (w <= 0) return -1;
-        off += (size_t)w;
+        size_t chunk = len - off;
+        long w;
+        if (chunk > 16384u) chunk = 16384u;
+        w = send(fd, p + off, chunk, MSG_NOSIGNAL);
+        if (w > 0) {
+            off += (size_t)w;
+            stalls = 0;
+            continue;
+        }
+        if (w < 0) {
+            int err = *__errno_location();
+            if (err == EINTR)
+                continue;
+            if ((err == EAGAIN || err == EWOULDBLOCK) && stalls < 16 && g_http_running) {
+                struct a7_pollfd pfd;
+                pfd.fd = fd;
+                pfd.events = POLLOUT;
+                pfd.revents = 0;
+                (void)poll(&pfd, 1u, 400);
+                stalls++;
+                continue;
+            }
+        }
+        return -1;
     }
     return 0;
 }
@@ -1292,8 +1443,54 @@ static int lookup_media_by_id(uint32_t id, share_media_t *out)
     return ok;
 }
 
-static void handle_api_thumb(int cfd, uint32_t id)
+static int fsys_thumb_stat_matches(const char *tpath, const share_media_t *m, uint64_t *out_sz)
 {
+    uint8_t *fi;
+    int ok = 0;
+    *out_sz = 0u;
+    fi = (uint8_t *)calloc(1u, 2088u);
+    if (!fi) return 0;
+    pthread_mutex_lock(&g_fs_mtx);
+    resolve_fsys_syms();
+    if (g_fs_first && g_fs_first(tpath, 0x80u, fi) == 0) {
+        uint64_t sz = 0u;
+        memcpy(&sz, fi + 8u, 8u);
+        *out_sz = sz;
+        if (sz > 512u && sz <= 4u * 1024u * 1024u) {
+            if (m->year < 1980u) {
+                ok = 1;
+            } else {
+                share_media_t tm;
+                uint16_t cd = 0u, ct = 0u, md = 0u, mt = 0u;
+                memset(&tm, 0, sizeof(tm));
+                memcpy(&cd, fi + 16u, 2u);
+                memcpy(&ct, fi + 18u, 2u);
+                memcpy(&md, fi + 20u, 2u);
+                memcpy(&mt, fi + 22u, 2u);
+                if (decode_fat_dt(md, mt, &tm) || decode_fat_dt(cd, ct, &tm)) {
+                    long d1 = (long)m->year * 372L + (long)m->month * 31L + (long)m->day;
+                    long d2 = (long)tm.year * 372L + (long)tm.month * 31L + (long)tm.day;
+                    long dd = d1 - d2;
+                    if (dd < 0L) dd = -dd;
+                    if (dd <= 1L) {
+                        long m1 = (d1 - d2) * 1440L + (long)m->hour * 60L + (long)m->min;
+                        long m2 = (long)tm.hour * 60L + (long)tm.min;
+                        long dm = m1 - m2;
+                        if (dm < 0L) dm = -dm;
+                        if (dm <= 90L) ok = 1;
+                    }
+                }
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_fs_mtx);
+    free(fi);
+    return ok;
+}
+
+static void handle_api_thumb(int cfd, uint32_t id, int has_ver)
+{
+    const char *cc = has_ver ? "private, max-age=300" : "no-store";
     share_media_t m;
     if (!lookup_media_by_id(id, &m)) {
         static const char k404[] = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -1302,47 +1499,75 @@ static void handle_api_thumb(int cfd, uint32_t id)
     }
 
     if (m.kind == MEDIA_KIND_MP4) {
-        /* Try Sony THMBNL sidecar: X:/PRIVATE/M4ROOT/THMBNL/<stem>T01.JPG */
+        /* Try Sony THMBNL sidecar: X:/PRIVATE/M4ROOT/THMBNL/<stem>T01.JPG
+         * Stream the FULL file (T01.JPG on A7R4 is up to 200-500KB) so it is never truncated! */
         char tpath[96], stem[32];
         const char *dot = strchr(m.name, '.');
         size_t sl = dot ? (size_t)(dot - m.name) : strlen(m.name);
-        uint32_t got = 0u;
-        uint8_t *tbuf;
+        uint64_t tsz = 0u;
         if (sl >= sizeof(stem)) sl = sizeof(stem) - 1u;
         memcpy(stem, m.name, sl);
         stem[sl] = '\0';
         snprintf(tpath, sizeof(tpath), "%c:/PRIVATE/M4ROOT/THMBNL/%sT01.JPG",
                  m.path[0], stem);
-        tbuf = (uint8_t *)malloc(65536u);
-        if (tbuf) {
-            if (fsys_read_chunk(tpath, 0u, tbuf, 65536u, &got) == 0 && got > 512u &&
-                tbuf[0] == 0xFFu && tbuf[1] == 0xD8u) {
-                char hdr[200];
-                int hl = snprintf(hdr, sizeof(hdr),
-                                  "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n"
-                                  "Content-Length: %u\r\nCache-Control: max-age=3600\r\n"
-                                  "Connection: close\r\n\r\n", (unsigned)got);
-                if (send_all(cfd, hdr, (size_t)hl) == 0)
-                    (void)send_all(cfd, tbuf, got);
-                free(tbuf);
-                return;
+        if (fsys_thumb_stat_matches(tpath, &m, &tsz)) {
+            uint8_t *chunk = (uint8_t *)malloc(32768u);
+            if (chunk) {
+                int fh = -1, nr = 0;
+                pthread_mutex_lock(&g_fs_mtx);
+                resolve_fsys_syms();
+                if (g_fs_open && g_fs_read && g_fs_close &&
+                    g_fs_open(tpath, &fh, 0u) == 0 && fh >= 0) {
+                    nr = g_fs_read(fh, chunk, 32768u);
+                    if (nr < 2 || chunk[0] != 0xFFu || chunk[1] != 0xD8u) {
+                        (void)g_fs_close(fh);
+                        fh = -1;
+                    }
+                }
+                pthread_mutex_unlock(&g_fs_mtx);
+
+                if (fh >= 0) {
+                    char hdr[220];
+                    int hl = snprintf(hdr, sizeof(hdr),
+                                      "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n"
+                                      "Content-Length: %llu\r\nCache-Control: %s\r\n"
+                                      "Connection: close\r\n\r\n",
+                                      (unsigned long long)tsz, cc);
+                    uint64_t sent = 0u;
+                    int ok = (send_all(cfd, hdr, (size_t)hl) == 0);
+                    if (ok && nr > 0) {
+                        uint32_t to_send = ((uint64_t)nr > tsz) ? (uint32_t)tsz : (uint32_t)nr;
+                        if (send_all(cfd, chunk, to_send) == 0)
+                            sent += to_send;
+                        else
+                            ok = 0;
+                    }
+                    while (ok && sent < tsz && g_http_running) {
+                        uint64_t rem = tsz - sent;
+                        uint32_t want = (rem > 32768u) ? 32768u : (uint32_t)rem;
+                        int r;
+                        pthread_mutex_lock(&g_fs_mtx);
+                        r = g_fs_read(fh, chunk, want);
+                        pthread_mutex_unlock(&g_fs_mtx);
+                        if (r <= 0) break;
+                        if (send_all(cfd, chunk, (size_t)r) != 0) break;
+                        sent += (uint64_t)r;
+                    }
+                    pthread_mutex_lock(&g_fs_mtx);
+                    (void)g_fs_close(fh);
+                    pthread_mutex_unlock(&g_fs_mtx);
+                    free(chunk);
+                    return;
+                }
+                free(chunk);
             }
-            free(tbuf);
         }
-        /* Clean SVG video placeholder */
+        /* No matching sidecar thumb -> return 404 so web UI extracts real frame from MP4 */
         {
-            static const char k_svg[] =
-                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160'>"
-                "<rect width='160' height='160' fill='#141923'/>"
-                "<circle cx='80' cy='80' r='34' fill='#2563eb' opacity='.9'/>"
-                "<polygon points='70,64 102,80 70,96' fill='#fff'/></svg>";
-            char hdr[200];
-            int hl = snprintf(hdr, sizeof(hdr),
-                              "HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\n"
-                              "Content-Length: %u\r\nCache-Control: max-age=3600\r\n"
-                              "Connection: close\r\n\r\n", (unsigned)(sizeof(k_svg) - 1u));
-            if (send_all(cfd, hdr, (size_t)hl) == 0)
-                (void)send_all(cfd, k_svg, sizeof(k_svg) - 1u);
+            static const char k404[] =
+                "HTTP/1.1 404 Not Found\r\nCache-Control: no-store\r\n"
+                "Content-Length: 0\r\nConnection: close\r\n\r\n";
+            (void)send_all(cfd, k404, sizeof(k404) - 1u);
             return;
         }
     }
@@ -1356,11 +1581,11 @@ static void handle_api_thumb(int cfd, uint32_t id)
             if (fsys_read_chunk(m.path, 0u, buf, rlen, &got) == 0 && got > 64u) {
                 uint32_t scan_from = (m.kind == MEDIA_KIND_JPG) ? 16u : 0u;
                 if (find_embedded_jpeg(buf, got, scan_from, &jpos, &jlen)) {
-                    char hdr[200];
+                    char hdr[220];
                     int hl = snprintf(hdr, sizeof(hdr),
                                       "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n"
-                                      "Content-Length: %u\r\nCache-Control: max-age=3600\r\n"
-                                      "Connection: close\r\n\r\n", (unsigned)jlen);
+                                      "Content-Length: %u\r\nCache-Control: %s\r\n"
+                                      "Connection: close\r\n\r\n", (unsigned)jlen, cc);
                     if (send_all(cfd, hdr, (size_t)hl) == 0)
                         (void)send_all(cfd, buf + jpos, jlen);
                     free(buf);
@@ -1378,11 +1603,12 @@ static void handle_api_thumb(int cfd, uint32_t id)
             "<rect width='160' height='160' fill='#1c2331'/>"
             "<text x='80' y='88' text-anchor='middle' fill='#fbbf24' "
             "font-family='sans-serif' font-size='28' font-weight='700'>RAW</text></svg>";
-        char hdr[200];
+        char hdr[220];
         int hl = snprintf(hdr, sizeof(hdr),
                           "HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\n"
-                          "Content-Length: %u\r\nConnection: close\r\n\r\n",
-                          (unsigned)(sizeof(k_raw) - 1u));
+                          "Content-Length: %u\r\nCache-Control: %s\r\n"
+                          "Connection: close\r\n\r\n",
+                          (unsigned)(sizeof(k_raw) - 1u), cc);
         if (send_all(cfd, hdr, (size_t)hl) == 0)
             (void)send_all(cfd, k_raw, sizeof(k_raw) - 1u);
         return;
@@ -1393,25 +1619,40 @@ static void handle_api_thumb(int cfd, uint32_t id)
         char hdr[200];
         int hl = snprintf(hdr, sizeof(hdr),
                           "HTTP/1.1 302 Found\r\nLocation: /api/file?id=%u\r\n"
+                          "Cache-Control: no-store\r\n"
                           "Content-Length: 0\r\nConnection: close\r\n\r\n", (unsigned)id);
         (void)send_all(cfd, hdr, (size_t)hl);
     }
 }
 
-static void handle_api_file(int cfd, uint32_t id, int is_dl, const char *req_hdrs)
+static void handle_api_file(int cfd, uint32_t id, int is_dl, const char *req_hdrs, unsigned my_gen)
 {
     share_media_t m;
     uint64_t r_start = 0u, r_end, remain;
     int has_range = 0;
     const char *rp;
     const char *ctype;
-    int fh = -1;
+    int fh = -1, waited = 0;
     uint8_t *chunk;
 
     if (!lookup_media_by_id(id, &m) || m.size == 0u) {
         static const char k404[] = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         (void)send_all(cfd, k404, sizeof(k404) - 1u);
         return;
+    }
+
+    for (;;) {
+        int acquired = 0;
+        if (!g_http_running || g_http_gen != my_gen) return;
+        pthread_mutex_lock(&g_http_mtx);
+        if (g_http_file_streams < 3) {
+            g_http_file_streams++;
+            acquired = 1;
+        }
+        pthread_mutex_unlock(&g_http_mtx);
+        if (acquired) break;
+        if (++waited > 200) return;
+        usleep(50000u);
     }
 
     r_end = m.size - 1u;
@@ -1437,14 +1678,22 @@ static void handle_api_file(int cfd, uint32_t id, int is_dl, const char *req_hdr
     ctype = (m.kind == MEDIA_KIND_JPG) ? "image/jpeg" :
             (m.kind == MEDIA_KIND_MP4) ? "video/mp4" : "application/octet-stream";
 
-    chunk = (uint8_t *)malloc(65536u);
-    if (!chunk) return;
+    chunk = (uint8_t *)malloc(32768u);
+    if (!chunk) {
+        pthread_mutex_lock(&g_http_mtx);
+        if (g_http_file_streams > 0) g_http_file_streams--;
+        pthread_mutex_unlock(&g_http_mtx);
+        return;
+    }
 
     pthread_mutex_lock(&g_fs_mtx);
     resolve_fsys_syms();
     if (!g_fs_open || !g_fs_read || !g_fs_close || g_fs_open(m.path, &fh, 0u) != 0 || fh < 0) {
         pthread_mutex_unlock(&g_fs_mtx);
         free(chunk);
+        pthread_mutex_lock(&g_http_mtx);
+        if (g_http_file_streams > 0) g_http_file_streams--;
+        pthread_mutex_unlock(&g_http_mtx);
         return;
     }
     if (r_start > 0u && g_fs_seek) {
@@ -1485,8 +1734,8 @@ static void handle_api_file(int cfd, uint32_t id, int is_dl, const char *req_hdr
             remain = 0u;
     }
 
-    while (remain > 0u && g_http_running) {
-        uint32_t want = (remain > 65536u) ? 65536u : (uint32_t)remain;
+    while (remain > 0u && g_http_running && g_http_gen == my_gen) {
+        uint32_t want = (remain > 32768u) ? 32768u : (uint32_t)remain;
         int nr;
         pthread_mutex_lock(&g_fs_mtx);
         nr = g_fs_read(fh, chunk, want);
@@ -1500,35 +1749,49 @@ static void handle_api_file(int cfd, uint32_t id, int is_dl, const char *req_hdr
     (void)g_fs_close(fh);
     pthread_mutex_unlock(&g_fs_mtx);
     free(chunk);
+
+    pthread_mutex_lock(&g_http_mtx);
+    if (g_http_file_streams > 0) g_http_file_streams--;
+    pthread_mutex_unlock(&g_http_mtx);
+}
+
+static void http_client_release(void)
+{
+    pthread_mutex_lock(&g_http_mtx);
+    if (g_http_clients > 0) g_http_clients--;
+    pthread_mutex_unlock(&g_http_mtx);
 }
 
 static void *http_client_thread(void *arg)
 {
     int cfd = (int)(intptr_t)arg;
+    unsigned my_gen = g_http_gen;
     char req[2048];
     struct a7_timeval tv;
-    int one = 1, sndbuf = 262144;
+    int one = 1, sndbuf = 65536;
     long n;
     char path[256], query[256];
     const char *sp1, *sp2, *qm;
 
     (void)setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, (uint32_t)sizeof(one));
     (void)setsockopt(cfd, SOL_SOCKET, SO_SNDBUF, &sndbuf, (uint32_t)sizeof(sndbuf));
-    tv.tv_sec = 10;
+    tv.tv_sec = 4;
     tv.tv_usec = 0;
     (void)setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, (uint32_t)sizeof(tv));
-    tv.tv_sec = 30;
+    tv.tv_sec = 10;
     (void)setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, (uint32_t)sizeof(tv));
 
-    n = recv(cfd, req, sizeof(req) - 1u, 0);
-    if (n <= 4) { close(cfd); return NULL; }
+    do {
+        n = recv(cfd, req, sizeof(req) - 1u, 0);
+    } while (n < 0 && *__errno_location() == EINTR && g_http_running && g_http_gen == my_gen);
+    if (n <= 4) { close(cfd); http_client_release(); return NULL; }
     req[n] = '\0';
 
     sp1 = strchr(req, ' ');
-    if (!sp1) { close(cfd); return NULL; }
+    if (!sp1) { close(cfd); http_client_release(); return NULL; }
     sp1++;
     sp2 = strchr(sp1, ' ');
-    if (!sp2) { close(cfd); return NULL; }
+    if (!sp2) { close(cfd); http_client_release(); return NULL; }
 
     {
         size_t ulen = (size_t)(sp2 - sp1);
@@ -1556,6 +1819,7 @@ static void *http_client_thread(void *arg)
         if (send_all(cfd, hdr, (size_t)hl) == 0)
             (void)send_all(cfd, k_a7r4_share_html, blen);
         close(cfd);
+        http_client_release();
         return NULL;
     }
 
@@ -1570,6 +1834,7 @@ static void *http_client_thread(void *arg)
                 "Content-Length: 17\r\nConnection: close\r\n\r\n{\"error\":\"PIN\"}  ";
             (void)send_all(cfd, k401, sizeof(k401) - 1u);
             close(cfd);
+            http_client_release();
             return NULL;
         }
     }
@@ -1579,39 +1844,51 @@ static void *http_client_thread(void *arg)
         int rescan = (parse_query_str(query, "rescan", rs, sizeof(rs)) && rs[0] == '1');
         handle_api_list(cfd, rescan);
     } else if (strcmp(path, "/api/thumb") == 0) {
-        char ids[16];
+        char ids[16], vs[64];
         uint32_t id = parse_query_str(query, "id", ids, sizeof(ids)) ? parse_u32(ids) : 0u;
-        handle_api_thumb(cfd, id);
+        int has_ver = parse_query_str(query, "v", vs, sizeof(vs));
+        handle_api_thumb(cfd, id, has_ver);
     } else if (strcmp(path, "/api/file") == 0) {
         char ids[16], dls[8];
         uint32_t id = parse_query_str(query, "id", ids, sizeof(ids)) ? parse_u32(ids) : 0u;
         int is_dl = (parse_query_str(query, "dl", dls, sizeof(dls)) && dls[0] == '1');
-        handle_api_file(cfd, id, is_dl, req);
+        handle_api_file(cfd, id, is_dl, req, my_gen);
     } else {
         static const char k404[] = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         (void)send_all(cfd, k404, sizeof(k404) - 1u);
     }
 
     close(cfd);
+    http_client_release();
     return NULL;
 }
 
 static void *http_accept_thread(void *arg)
 {
-    (void)arg;
-    while (g_http_running && g_listen_fd >= 0) {
+    unsigned my_gen = (unsigned)(uintptr_t)arg;
+    while (g_http_running && g_http_gen == my_gen && g_listen_fd >= 0) {
         struct a7_pollfd pfd;
+        int busy;
+        /* Allow up to 24 concurrent HTTP sockets so Safari preconnects never starve '/' */
+        pthread_mutex_lock(&g_http_mtx);
+        busy = (g_http_clients >= 24);
+        pthread_mutex_unlock(&g_http_mtx);
+        if (busy) {
+            usleep(15000u);
+            continue;
+        }
         pfd.fd = g_listen_fd;
         pfd.events = POLLIN;
         pfd.revents = 0;
-        if (poll(&pfd, 1u, 250) > 0 && (pfd.revents & POLLIN)) {
+        if (poll(&pfd, 1u, 150) > 0 && (pfd.revents & POLLIN)) {
             int cfd = accept(g_listen_fd, NULL, NULL);
             if (cfd >= 0) {
-                unsigned long tid = 0u;
-                if (pthread_create(&tid, NULL, http_client_thread, (void *)(intptr_t)cfd) == 0) {
-                    (void)pthread_detach(tid);
-                } else {
+                pthread_mutex_lock(&g_http_mtx);
+                g_http_clients++;
+                pthread_mutex_unlock(&g_http_mtx);
+                if (spawn_small_thread(http_client_thread, (void *)(intptr_t)cfd) != 0) {
                     close(cfd);
+                    http_client_release();
                 }
             }
         }
@@ -1623,7 +1900,7 @@ static int start_http_server(void)
 {
     int s, one = 1;
     struct a7_sockaddr_in sa;
-    unsigned long tid = 0u;
+    unsigned gen;
 
     if (g_http_running && g_listen_fd >= 0)
         return 0;
@@ -1637,20 +1914,20 @@ static int start_http_server(void)
     sa.sin_port = htons(SHARE_HTTP_PORT);
     sa.sin_addr.s_addr = 0u; /* INADDR_ANY */
     if (bind(s, (const struct a7_sockaddr *)&sa, (uint32_t)sizeof(sa)) != 0 ||
-        listen(s, 12) != 0) {
+        listen(s, 32) != 0) {
         close(s);
         return -2;
     }
 
+    gen = ++g_http_gen;
     g_listen_fd = s;
     g_http_running = 1;
-    if (pthread_create(&tid, NULL, http_accept_thread, NULL) != 0) {
+    if (spawn_small_thread(http_accept_thread, (void *)(uintptr_t)gen) != 0) {
         g_http_running = 0;
         close(s);
         g_listen_fd = -1;
         return -3;
     }
-    (void)pthread_detach(tid);
     log_msg("HTTP", "listening :8080");
     return 0;
 }
@@ -1659,6 +1936,7 @@ static void stop_http_server(void)
 {
     int fd = g_listen_fd;
     g_http_running = 0;
+    g_http_gen++;
     g_listen_fd = -1;
     if (fd >= 0) {
         (void)shutdown(fd, SHUT_RDWR);
@@ -1671,6 +1949,7 @@ static void stop_http_server(void)
  * ========================================================================= */
 static void show_card_now(void)
 {
+    pthread_mutex_lock(&g_ov_mtx);
     pthread_mutex_lock(&g_card_mtx);
     a7r4_qr_render_card_ram(g_card_ram, A7R4_QR_CARD_W, A7R4_QR_CARD_H, &g_card);
     pthread_mutex_unlock(&g_card_mtx);
@@ -1681,12 +1960,15 @@ static void show_card_now(void)
     (void)a7r4_fb_install_ioctl_hook();
     a7r4_fb_rect_overlay_show(A7R4_QR_CARD_X, A7R4_QR_CARD_Y,
                               A7R4_QR_CARD_W, A7R4_QR_CARD_H, g_card_ram);
+    pthread_mutex_unlock(&g_ov_mtx);
 }
 
 static void hide_card_now(void)
 {
+    pthread_mutex_lock(&g_ov_mtx);
     g_qr_visible = 0;
     a7r4_fb_rect_overlay_hide();
+    pthread_mutex_unlock(&g_ov_mtx);
 }
 
 static void refresh_card_and_texts(int ready, int is_ap, const char *err_msg)
@@ -1753,20 +2035,17 @@ static void refresh_card_and_texts(int ready, int is_ap, const char *err_msg)
     if (g_qr_visible && next.active) {
         show_card_now();
     } else {
-        a7r4_fb_rect_overlay_hide();
+        hide_card_now();
     }
 }
 
 /* =========================================================================
- * Async state transition worker
+ * Single coalescing async state transition worker
  * ========================================================================= */
-static void *wifi_worker_thread(void *arg)
+static void apply_target_mode(int target)
 {
-    int target = (int)(intptr_t)arg;
-
-    pthread_mutex_lock(&g_ctl_mtx);
-    g_worker_busy = 1;
-    g_worker_cancel = 0;
+    int is_ap_target = (target == A7R4_WIFI_MODE_AP_5G || target == A7R4_WIFI_MODE_AP_24G);
+    int hot_band_switch = (is_ap_target && g_hw_opmode2 && has_net_if("wlan0"));
 
     if (target == A7R4_WIFI_MODE_OFF) {
         hide_card_now();
@@ -1778,38 +2057,50 @@ static void *wifi_worker_thread(void *arg)
         g_band_str[0] = '\0';
         snprintf(g_status_menu, sizeof(g_status_menu), "未开启 (待机)");
         g_card.active = 0;
-        g_worker_busy = 0;
-        pthread_mutex_unlock(&g_ctl_mtx);
-        return NULL;
+        return;
     }
 
-    /* Generate fresh 6-digit PIN if enabled (avoid __aeabi_uidiv) */
-    {
+    /* Generate fresh 6-digit PIN if not yet set (avoid __aeabi_uidiv) */
+    if (!g_pin_str[0]) {
         unsigned seed = a7r3_now_ms() ^ ((unsigned)getpid() * 2654435761u);
         unsigned pin_n = 100000u + (seed & 0x7ffffu); /* 100000..624287, always 6 digits */
         snprintf(g_pin_str, sizeof(g_pin_str), "%06u", pin_n);
     }
 
     upm_acquire();
-    refresh_card_and_texts(0, target != A7R4_WIFI_MODE_EXISTING, NULL);
+    refresh_card_and_texts(0, is_ap_target, NULL);
 
-    /* Stop any previous session cleanly before switching */
+    /* Stop HTTP server before reconfiguring network */
     stop_http_server();
-    if (g_ap_started || g_hw_owned)
-        stop_wifi_ap();
+
+    if (hot_band_switch) {
+        /* Seamless 5GHz <-> 2.4GHz hot switch: NEVER rmmod bcmdhd or cut chip power! */
+        log_msg("HOT_SWITCH", (target == A7R4_WIFI_MODE_AP_5G) ? "-> 5GHz" : "-> 2.4GHz");
+        stop_wifi_ap_daemons();
+    } else if (g_ap_started || g_hw_owned) {
+        if (target == A7R4_WIFI_MODE_EXISTING) {
+            /* Switching from AP to Existing-WiFi: stop AP daemons only */
+            stop_wifi_ap_daemons();
+        } else {
+            stop_wifi_ap();
+        }
+    }
+
+    if (g_worker_cancel)
+        return;
 
     if (target == A7R4_WIFI_MODE_EXISTING) {
         if (!detect_existing_ip(g_ip_str, sizeof(g_ip_str))) {
             refresh_card_and_texts(0, 0, "No active Wi-Fi IP");
             g_active_mode = A7R4_WIFI_MODE_OFF;
-            g_worker_busy = 0;
-            pthread_mutex_unlock(&g_ctl_mtx);
-            return NULL;
+            return;
         }
         snprintf(g_band_str, sizeof(g_band_str), "LAN");
     } else {
         int pref5g = (target == A7R4_WIFI_MODE_AP_5G) ? 1 : 0;
         int rc = start_wifi_ap(pref5g, g_band_str, sizeof(g_band_str));
+        if (g_worker_cancel)
+            return;
         if (rc != 0) {
             char em[32];
             snprintf(em, sizeof(em), "WiFi AP rc=%d", rc);
@@ -1817,28 +2108,65 @@ static void *wifi_worker_thread(void *arg)
             upm_release();
             refresh_card_and_texts(0, 0, em);
             g_active_mode = A7R4_WIFI_MODE_OFF;
-            g_worker_busy = 0;
-            pthread_mutex_unlock(&g_ctl_mtx);
-            return NULL;
+            return;
         }
         snprintf(g_ip_str, sizeof(g_ip_str), "%s", SHARE_AP_IP);
     }
 
-    do_media_rescan();
+    if (g_worker_cancel)
+        return;
+
+    /* Skip full SD rescan on hot band switch if we already have media indexed */
+    if (!hot_band_switch || g_media_cnt == 0u)
+        do_media_rescan();
+
+    if (g_worker_cancel)
+        return;
+
     if (start_http_server() != 0) {
-        if (target != A7R4_WIFI_MODE_EXISTING)
-            stop_wifi_ap();
+        if (is_ap_target)
+            stop_wifi_ap_daemons();
         upm_release();
         refresh_card_and_texts(0, 0, "HTTP bind :8080 fail");
         g_active_mode = A7R4_WIFI_MODE_OFF;
-        g_worker_busy = 0;
-        pthread_mutex_unlock(&g_ctl_mtx);
-        return NULL;
+        return;
     }
 
     g_active_mode = target;
-    refresh_card_and_texts(1, target != A7R4_WIFI_MODE_EXISTING, NULL);
-    g_worker_busy = 0;
+    refresh_card_and_texts(1, is_ap_target, NULL);
+}
+
+static void *wifi_worker_thread(void *arg)
+{
+    (void)arg;
+    pthread_mutex_lock(&g_ctl_mtx);
+    for (;;) {
+        int target;
+        unsigned gen;
+
+        pthread_mutex_lock(&g_req_mtx);
+        gen = g_req_gen;
+        target = g_want_mode;
+        g_worker_cancel = 0;
+        g_worker_busy = 1;
+        pthread_mutex_unlock(&g_req_mtx);
+
+        if (target != g_active_mode || target == A7R4_WIFI_MODE_OFF) {
+            apply_target_mode(target);
+        } else if (g_qr_visible && target != A7R4_WIFI_MODE_OFF) {
+            show_card_now();
+        }
+
+        pthread_mutex_lock(&g_req_mtx);
+        if (g_req_gen == gen) {
+            g_worker_busy = 0;
+            g_worker_running = 0;
+            pthread_mutex_unlock(&g_req_mtx);
+            break;
+        }
+        /* Coalesce: immediately loop to process latest g_want_mode */
+        pthread_mutex_unlock(&g_req_mtx);
+    }
     pthread_mutex_unlock(&g_ctl_mtx);
     return NULL;
 }
@@ -1860,9 +2188,15 @@ void a7r4_wifi_share_init(void)
 
 void a7r4_wifi_share_shutdown(void)
 {
+    pthread_mutex_lock(&g_req_mtx);
+    g_want_mode = A7R4_WIFI_MODE_OFF;
+    g_req_gen++;
     g_worker_cancel = 1;
+    pthread_mutex_unlock(&g_req_mtx);
+
     hide_card_now();
     stop_http_server();
+    pthread_mutex_lock(&g_ctl_mtx);
     stop_wifi_ap();
     upm_release();
     pthread_mutex_lock(&g_media_mtx);
@@ -1872,25 +2206,40 @@ void a7r4_wifi_share_shutdown(void)
     pthread_mutex_unlock(&g_media_mtx);
     g_active_mode = A7R4_WIFI_MODE_OFF;
     g_want_mode = A7R4_WIFI_MODE_OFF;
+    pthread_mutex_unlock(&g_ctl_mtx);
 }
 
 void a7r4_wifi_share_set_mode(int mode)
 {
-    unsigned long tid = 0u;
+    int need_spawn = 0;
     if (mode < A7R4_WIFI_MODE_OFF || mode > A7R4_WIFI_MODE_EXISTING)
         mode = A7R4_WIFI_MODE_OFF;
     if (!g_inited) a7r4_wifi_share_init();
 
+    pthread_mutex_lock(&g_req_mtx);
     g_want_mode = mode;
+    g_req_gen++;
     g_worker_cancel = 1;
     if (mode != A7R4_WIFI_MODE_OFF) {
         g_qr_visible = 1;
-    } else {
+    }
+    if (!g_worker_running) {
+        g_worker_running = 1;
+        need_spawn = 1;
+    }
+    pthread_mutex_unlock(&g_req_mtx);
+
+    if (mode == A7R4_WIFI_MODE_OFF) {
         hide_card_now();
     }
 
-    if (pthread_create(&tid, NULL, wifi_worker_thread, (void *)(intptr_t)mode) == 0)
-        (void)pthread_detach(tid);
+    if (need_spawn) {
+        if (spawn_small_thread(wifi_worker_thread, NULL) != 0) {
+            pthread_mutex_lock(&g_req_mtx);
+            g_worker_running = 0;
+            pthread_mutex_unlock(&g_req_mtx);
+        }
+    }
 }
 
 int a7r4_wifi_share_get_mode(void)

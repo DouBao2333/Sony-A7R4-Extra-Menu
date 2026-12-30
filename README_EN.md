@@ -1,6 +1,6 @@
 [简体中文](README.md) | **English**
 
-# Sony A7R4 Extra Menu Enhanced · V3.0 (5GHz QR Wi-Fi Photo Gallery + Auto-Persistence + Rootless Android Injector)
+# Sony A7R4 Extra Menu Enhanced · V3.1 (5GHz QR Wi-Fi Photo Gallery + Auto-Persistence + Rootless Android Injector)
 
 An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware 1.20)**, built on [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) and [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE).
 
@@ -8,7 +8,15 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 
 ---
 
-## What's New in V3.0 (New Page 6: 5GHz QR Wi-Fi Photo Gallery)
+## What's New in V3.1 (Latest Stability & Compatibility Release)
+
+- **Freeze-Free Hot 5GHz ↔ 2.4GHz Switching**: Switching bands now restarts only user-space AP daemons (~1s hot switch without unloading `bcmdhd` or power-cycling BCM4339); replaced multi-thread mode changes with a single coalescing worker state machine and mutex-guarded framebuffer overlay updates.
+- **Hardened 5GHz Link & HTTP Transfer Stability**: Caps BCM4339 5GHz SoftAP to stable 20/40MHz (`bw_cap 5g 3`, `dynamic_bw 0`, `roam_off 1`, `txbf 0`, `disassoc_low_ack=0`, `dhd_slpauto=0`) using per-unit high-power NVRAM calibration; adds full `EINTR`/`EAGAIN` retry in `send_all()`, expands HTTP concurrency to 24 sockets (with 3-stream cap only on `/api/file`) so iOS Safari / Android preconnects never starve the gallery UI.
+- **Accurate Dual-Slot Mapping & Full-Stream Video Covers**: Fixed A7R4 physical SD slot mapping (`B:` = Slot 1, `A:` = Slot 2); streams complete MP4 `THMBNL` JPEGs in 32KB chunks (eliminating gray truncated bottoms), validates FAT timestamps against stale orphan covers, and appends per-file cache fingerprints (`&v=...`) plus automatic retry & MB/s speed display in the web gallery.
+
+---
+
+## Core V3.0 Highlight (Page 6: 5GHz QR Wi-Fi Photo Gallery)
 
 1. **In-Camera 5GHz QR Wi-Fi HTTP Photo Gallery** ([`a7r4_wifi_share.c`](addon/src/modules/a7r4_wifi_share.c) · [`a7r4_qr.c`](addon/src/modules/a7r4_qr.c) · [`a7r4_share_web.h`](addon/src/modules/a7r4_share_web.h))
    - **Native BCM4339 5GHz High-Power SoftAP**: Launches a clean pure SoftAP (`A7R4-Share` / `12345678`, 5GHz `Ch149 → Ch36 → Ch6` fallback) using dual high-power NVRAM with chip power-saving disabled (`PM=0`, `mpc=0`, `frameburst=1`) in ~2 seconds; also supports `2.4GHz` and `Web-Only (Existing Wi-Fi)` modes.
@@ -18,15 +26,15 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
    - **App-Free Mobile Web Gallery (`http://192.168.43.1:8080`)**:
      - Scans **both SD card slots (Slot 1 / Slot 2)**, grouped by date with `All / JPG / RAW (ARW) / MP4 / Slot 1 / Slot 2` filters;
      - Fast EXIF thumbnail / ARW embedded preview / MP4 `THMBNL` cover extraction;
-     - Full **HTTP Range** seeking for inline 4K MP4 playback + `TCP_NODELAY` & 256KB `SO_SNDBUF` streaming downloads for 122MB uncompressed ARWs;
+     - Full **HTTP Range** seeking for inline 4K MP4 playback + `TCP_NODELAY` & 64KB balanced `SO_SNDBUF` streaming downloads for 122MB uncompressed ARWs;
      - Multi-select client-side **STORE-mode single `.zip` download** and optional random 6-digit access PIN.
 
 ---
 
-## Core Features (V2.0 + V3.0)
+## Core Features (V2.0 + V3.1)
 
 - **Full 5-Page Settings Auto-Persistence** ([`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)): Persists all 22 settings with magic header + FNV-1a checksum to isolated `/log/a7r4_cfg.bin` (survives battery swaps, reboots, and SD formatting).
-- **Rootless Native Android USB-OTG Injector V3.0** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.0 `.so` and 16 film-simulation LUTs.
+- **Rootless Native Android USB-OTG Injector V3.1** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.1 `.so` and 16 film-simulation LUTs.
 - **Windows Compatibility Fixes**: Auto-loads `libusb-package` DLL, handles `CreateFile` permission errors, and fixes multi-MB `PID 0x0336` USB ZLP framing.
 - **Full Companion Toolchain** ([`tools/`](tools/) & [`sd_pack/`](sd_pack/)): Read-only NVRAM & `/dev/nflasha*` flash backup scripts, S-Log3 `.cube` → `.zplook` direct-out converter, 16-look film LUT generator, and 8 synthesized mechanical shutter WAVs.
 
@@ -39,8 +47,8 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 - Camera USB mode: `MENU → Setup → USB Connection → Mass Storage`, battery ≥ 40%.
 
 ### Option A: Rootless Android Injection (Recommended)
-1. Download **`A7R4-Injector-V3.0.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
-2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.0**, tap **Inject**, approve the USB prompts, and unplug once finished.
+1. Download **`A7R4-Injector-V3.1.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
+2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.1**, tap **Inject**, approve the USB prompts, and unplug once finished.
 3. Open `MENU` → Tab 7 (**Extra Menu**) → **Page 6** to launch **5GHz QR Wi-Fi Photo Gallery**.
 
 ### Option B: Windows One-Click Injection
@@ -48,7 +56,7 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 2. On first run, install **WinUSB** via [Zadig](https://zadig.akeo.ie/) for `054C:0CCA` and `054C:0336`.
 3. Double-click **`A7R4_Push_Win.bat`** (or run `python push_a7r4.py`).
 
-### Option C: Rebuild V3.0 `addon_a7r4_stage2.so` from Source
+### Option C: Rebuild V3.1 `addon_a7r4_stage2.so` from Source
 Place `libc-2.11.2.so`, `libdl-2.11.2.so`, and `libpthread-2.11.2.so` extracted from your own A7R4 FW 1.20 firmware into `fw_lib/`:
 ```powershell
 python -m pip install ziglang pyelftools

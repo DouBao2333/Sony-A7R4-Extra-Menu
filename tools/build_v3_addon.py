@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-compile Sony A7R4 Extra Menu V3.0 addon_a7r4_stage2.so
+"""Cross-compile Sony A7R4 Extra Menu V3.1 addon_a7r4_stage2.so
 (full 5-page auto-persistence + Page 6 5GHz Wi-Fi HTTP Photo Gallery & Dual-QR Overlay)
 using ziglang cc + user-extracted camera /lib stubs + pyelftools strict validation.
 """
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ADDON = ROOT / "addon"
 SRC = ADDON / "src"
 FW_LIB = Path(os.environ.get("A7R4_FW_LIB", str(ROOT / "fw_lib")))
-OUT_SO = ROOT / "build_v3" / "addon_a7r4_stage2_v3.so"
+OUT_SO = ROOT / "build_v3" / "addon_a7r4_stage2_v3.1.so"
 
 SRCS = [
     SRC / "core" / "a7r3_sys.c",
@@ -144,7 +144,7 @@ def main() -> int:
         "-o", str(OUT_SO),
         *[str(s.relative_to(ROOT)) for s in SRCS],
     ]
-    print("[*] Compiling V3.0 addon_a7r4_stage2.so with ziglang cc ...")
+    print("[*] Compiling V3.1 addon_a7r4_stage2.so with ziglang cc ...")
     r = subprocess.run(cmd, cwd=str(ROOT))
     if r.returncode != 0:
         return r.returncode
@@ -155,7 +155,7 @@ def main() -> int:
 
     shutil.copyfile(OUT_SO, ROOT / "toolkit" / "build" / "addon_a7r4_stage2.so")
     shutil.copyfile(OUT_SO, ROOT / "android_app" / "assets" / "addon_a7r4_stage2.so")
-    print("[+] Deployed V3.0 addon_a7r4_stage2.so -> toolkit/build & android_app/assets!")
+    print("[+] Deployed V3.1 addon_a7r4_stage2.so -> toolkit/build & android_app/assets!")
     return 0
 
 

@@ -25,7 +25,7 @@ OBJ = BUILD / "obj"
 RES_ZIP = BUILD / "res.zip"
 DEX_DIR = BUILD / "dex"
 KEYSTORE = APP / "a7r4_debug.jks"
-OUT_APK = ROOT / "A7R4-Injector-V3.0.apk"
+OUT_APK = ROOT / "A7R4-Injector-V3.1.apk"
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> None:
