@@ -8,10 +8,40 @@
 #include "a7r3_frame_mask.h"
 #include "a7r4_lut.h"
 #include "a7r4_focus_bracket.h"
+#include "a7r4_tiny_ai.h"
 
 #define A7R4_CFG_PATH    "/log/a7r4_cfg.bin"
 #define A7R4_CFG_MAGIC   0x32474352u /* 'RCG2' */
-#define A7R4_CFG_VERSION 2u
+#define A7R4_CFG_VER_V2  2u
+#define A7R4_CFG_VERSION 3u
+
+struct a7r4_persist_cfg_v2 {
+    uint32_t magic;
+    uint32_t version;
+    int32_t ev_shield;
+    int32_t dual_hud;
+    int32_t pb_focus;
+    int32_t menu_touch;
+    int32_t sfx_mode;
+    int32_t sfx_vol;
+    int32_t sfx_sel;
+    int32_t mask_ratio;
+    int32_t mask_style;
+    int32_t lut_en;
+    int32_t lut_pack;
+    int32_t lut_sel;
+    int32_t lut_str;
+    int32_t lut_con;
+    int32_t lut_sat;
+    int32_t lut_fade;
+    int32_t lut_hl;
+    int32_t lut_sh;
+    int32_t lut_mode;
+    int32_t fbr_cnt;
+    int32_t fbr_step;
+    int32_t fbr_dir;
+    uint32_t checksum;
+};
 
 struct a7r4_persist_cfg {
     uint32_t magic;
@@ -42,16 +72,21 @@ struct a7r4_persist_cfg {
     int32_t fbr_cnt;
     int32_t fbr_step;
     int32_t fbr_dir;
+    /* Page 7 (Tiny AI) */
+    int32_t ai_mode;
+    int32_t ai_cls;
+    int32_t ai_sens;
+    int32_t ai_sahi;
+    int32_t ai_model;
     uint32_t checksum;
 };
 
 static volatile int g_cfg_dirty;
 static volatile unsigned g_cfg_dirty_ms;
 
-static uint32_t fnv1a_cfg(const struct a7r4_persist_cfg *c)
+static uint32_t fnv1a_bytes(const void *buf, unsigned n)
 {
-    const uint8_t *p = (const uint8_t *)c;
-    unsigned n = (unsigned)sizeof(*c) - 4u;
+    const uint8_t *p = (const uint8_t *)buf;
     uint32_t h = 2166136261u;
     unsigned i;
     for (i = 0u; i < n; i++) {
@@ -59,6 +94,11 @@ static uint32_t fnv1a_cfg(const struct a7r4_persist_cfg *c)
         h *= 16777619u;
     }
     return h;
+}
+
+static uint32_t fnv1a_cfg(const struct a7r4_persist_cfg *c)
+{
+    return fnv1a_bytes(c, (unsigned)sizeof(*c) - 4u);
 }
 
 static void capture_cfg(struct a7r4_persist_cfg *c)
@@ -87,6 +127,11 @@ static void capture_cfg(struct a7r4_persist_cfg *c)
     c->fbr_cnt    = a7r4_fbr_get_count();
     c->fbr_step   = a7r4_fbr_get_step();
     c->fbr_dir    = a7r4_fbr_get_dir();
+    c->ai_mode    = a7r4_ai_get_mode();
+    c->ai_cls     = a7r4_ai_get_target_cls();
+    c->ai_sens    = a7r4_ai_get_sens();
+    c->ai_sahi    = a7r4_ai_get_sahi_mode();
+    c->ai_model   = a7r4_ai_get_selected_model();
     c->checksum   = fnv1a_cfg(c);
 }
 
@@ -137,6 +182,8 @@ int a7r4_persist_load_and_apply(int fallback_lut_enable)
     int fd;
     long rd;
 
+    int has_ai = 0;
+
     fd = a7r3_open(A7R4_CFG_PATH, A7R3_O_RDONLY, 0);
     if (fd < 0) {
         a7r3_log_str("A7R4_CFG_NONE=1\n");
@@ -151,8 +198,20 @@ int a7r4_persist_load_and_apply(int fallback_lut_enable)
     rd = a7r3_read(fd, &c, sizeof(c));
     a7r3_close(fd);
 
-    if (rd != (long)sizeof(c) || c.magic != A7R4_CFG_MAGIC ||
-        c.version != A7R4_CFG_VERSION || fnv1a_cfg(&c) != c.checksum) {
+    if (rd == (long)sizeof(c) && c.magic == A7R4_CFG_MAGIC &&
+        c.version == A7R4_CFG_VERSION && fnv1a_cfg(&c) == c.checksum) {
+        has_ai = 1;
+    } else if (rd == (long)sizeof(struct a7r4_persist_cfg_v2)) {
+        const struct a7r4_persist_cfg_v2 *v2 = (const struct a7r4_persist_cfg_v2 *)&c;
+        if (v2->magic != A7R4_CFG_MAGIC || v2->version != A7R4_CFG_VER_V2 ||
+            fnv1a_bytes(v2, (unsigned)sizeof(*v2) - 4u) != v2->checksum) {
+            a7r3_log_str("A7R4_CFG_BAD=1\n");
+            if (fallback_lut_enable)
+                a7r4_lut_set_enabled(1);
+            return 0;
+        }
+        has_ai = 0;
+    } else {
         a7r3_log_str("A7R4_CFG_BAD=1\n");
         if (fallback_lut_enable)
             a7r4_lut_set_enabled(1);
@@ -200,6 +259,19 @@ int a7r4_persist_load_and_apply(int fallback_lut_enable)
     a7r4_fbr_set_count(c.fbr_cnt);
     a7r4_fbr_set_step(c.fbr_step);
     a7r4_fbr_set_dir(c.fbr_dir);
+
+    /* Restore Page 7 (Tiny AI) */
+    if (has_ai) {
+        if (c.ai_model > 0) {
+            (void)a7r4_ai_rescan_sd_sync();
+            if (c.ai_model < a7r4_ai_model_count())
+                a7r4_ai_select_model(c.ai_model);
+        }
+        a7r4_ai_set_sens(c.ai_sens);
+        a7r4_ai_set_sahi_mode(c.ai_sahi);
+        a7r4_ai_set_target_cls(c.ai_cls);
+        a7r4_ai_set_mode(c.ai_mode);
+    }
 
     a7r3_log_hex("A7R4_CFG_LOADED=",
                  ((unsigned long)(c.lut_en ? 1u : 0u) << 16) |

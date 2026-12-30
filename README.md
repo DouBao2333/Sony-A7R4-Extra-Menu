@@ -1,6 +1,6 @@
 **简体中文** | [English](README_EN.md)
 
-# Sony A7R4 拓展菜单增强版 · V3.1.3（5GHz 扫码快传 + 38 款原生校准胶片分品牌包 + 自动记忆）
+# Sony A7R4 拓展菜单增强版 · V3.2.2（机内 INT8 AI 识别追焦 + 5GHz 扫码快传 + 38 款原生校准胶片）
 
 基于 [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) 与 [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 打造的 **Sony A7R4（`ILCE-7RM4`，固件 FW 1.20）** 纯 RAM 扩展菜单增强套件。
 
@@ -8,7 +8,25 @@
 
 ---
 
-## V3.1.3 原生色彩校准胶片包升级（最新）
+## V3.2.2 新增第 7 页「机内 INT8 AI 目标识别与追焦」+ 鸟类提速校准（最新）
+
+- **移植并深度优化机内纯内存 INT8 AI 目标检测与自动追焦**（[`a7r4_tiny_ai.c`](addon/src/modules/a7r4_tiny_ai.c)，源自 [BlackMaple1203/A7R4-Enhanced](https://github.com/BlackMaple1203/A7R4-Enhanced)）：
+  - **纯内存、零内核模块**：直接读取 `/proc/udm/dmm_units` 索尼 ISP 原生取景帧（全图硬件 `L1 320×213` / SAHI `L0 640×426` 2×/2.5× 局部裁剪），3 核并行 INT8 推理，取景屏实时画框并自动联动索尼原厂实时追焦（`doTrackingOn`）；已与第 6 页 5GHz 快传二维码卡片互斥防重叠。
+  - **Cortex-A5 真机极限提速优化**：
+    - 采样器重构为 32-bit 整字读取 + 相邻像素缓存复用 + 全图直采硬件 `L1`，大幅降低 `/dev/mem` 非缓存总线事务；
+    - `PW1x1` 内核去除 `volatile` 屏障，提前预取 4 像素并交错调度 ARMv7-A `sxtb16`/`smlad`，并使用 **`-mcpu=cortex_a5 -O3`** 独立编译；
+    - 帧内零 `futex` 多核屏障 + 热力图背景快速剪枝 + 倒数乘法替代逐类除法 + OSD 框 2px 死区防抖。
+  - **SD 卡 `/AI_MODELS/` 升级公共 `Fsys_*` API**：原生通吃 FAT32 / exFAT 与双卡槽，自动过滤 macOS `._*` 隐藏文件并支持 `/log/a7r4_cfg.bin` v3 自动记忆（兼容旧 v2 配置）。
+- **彻底修复鸟类模型识别率低与速度慢的问题**（[`tools/tune_bird_models.py`](tools/tune_bird_models.py) · [`sd_pack/AI_MODELS/`](sd_pack/AI_MODELS/)）：
+  - 校准原版被压制的鸟类分类偏置并新增 2 个极速打鸟模型（全部 IEEE CRC32 校验通过）：
+    - **`09_bird_eco80_fast.a7ai`**（`80×56`，`4.56M MACs`，**比 `03` 快 4.3×**，鸟/车/飞机极速版）
+    - **`08_bird_fast_v2.a7ai`**（`96×64`，`6.67M MACs`，**比 `03` 快 3×**，打鸟专精高召回均衡版）
+    - 同时校准 `03_sky_air_bird.a7ai`（鸟 `+1.05`）、`04_bcp_univ_v3.a7ai`（鸟 `+0.75`）、`05_wildlife_pets.a7ai`（鸟 `+0.85`）。
+  - 附带 **10 个 `.a7ai` SD 卡扩展模型**（飞鸟/飞机/鸟车飞机/萌宠野生动物/赛车交通/人像运动球类）+ 内置飞机专精 v3 模型（免拷卡直用）。
+
+---
+
+## V3.1.3 原生色彩校准胶片包升级
 
 - **彻底修复 V3.1.2 胶片模拟偏色与高光发灰问题**（[`tools/build_film_pack.py`](tools/build_film_pack.py)）：
   - V3.1.2 直接用无约束 3×3 最小二乘拟合暗房相纸 `.cube` 导致中性灰绿通道偏移、高光白点被压至 ~82% 与植物串色；V3.1.3 全面重构为 **Sony ISP 原生相对 3×3 线性矩阵 + 96 点 Gamma 色彩科学**，并内置自动化色度护栏（中性灰绿/品偏移 `|tint| ≤ 0.052`、高光白点 `g[79] ≥ 975`、暗部不死黑 `g[15] ≥ 210`），实机验证发色通透自然、零偏色。
@@ -50,10 +68,10 @@
 
 ---
 
-## 完整特性一览（V2.0 + V3.1.3）
+## 完整特性一览（V2.0 + V3.2.2）
 
-- **全 5 页相机设置自动记忆**（[`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)）：自动持久化全部 22 项开关与微调参数至隔离日志分区 `/log/a7r4_cfg.bin`（带魔数与 FNV-1a 校验），换电池/重启/格式化 SD 卡不丢失；支持相机内「恢复全部默认设置」或 Android App 一键「清除记忆」。
-- **原生 Android 免 Root 随身注入器 V3.1.3**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.1.3 `.so` 与 38 款原生校准胶片模拟 LUT 兜底包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 摘要）。
+- **全 7 页相机设置自动记忆**（[`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)）：自动持久化第 1–5 页与第 7 页 AI 全部开关、微调与所选模型至隔离日志分区 `/log/a7r4_cfg.bin`（带魔数与 FNV-1a 校验，兼容 v2），换电池/重启/格式化 SD 卡不丢失；支持相机内「恢复全部默认设置」或 Android App 一键「清除记忆」。
+- **原生 Android 免 Root 随身注入器 V3.2.2**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.2.2 `.so` 与 38 款原生校准胶片模拟 LUT 兜底包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 与 `A7R4_AI_*` 摘要）。
 - **Windows 实机兼容修复**：自动加载 `libusb-package`、兼容磁盘权限异常、修复 `PID 0x0336` 大文件 USB ZLP 拆包问题。
 - **全套工具链**（[`tools/`](tools/) & [`sd_pack/`](sd_pack/)）：只读 NVRAM/全分区备份工具（[`backup_camera.py`](tools/backup_camera.py) / [`dump_flash.py`](tools/dump_flash.py)）、S-Log3 `.cube` → 机内直出 `.zplook` 转换器（[`cube_to_zplook.py`](tools/cube_to_zplook.py)）、16 款胶片模拟 LUT 生成器与 8 款物理合成快门 WAV 生成器。
 
@@ -83,11 +101,12 @@
 - 相机设置：`MENU → 设置 → USB 连接` 设为 **大容量存储（Mass Storage）**，电量 ≥ 40%。
 
 ### 方式 A：Android 手机免 Root 随身注入（推荐）
-1. 前往 [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) 下载 **`A7R4-Injector-V3.1.3.apk`** 并安装到安卓手机（或本地执行 `python android_app/build_apk.py` 自行构建）。
-2. 双头 Type-C 数据线直连手机与相机 → 打开 **A7R4 注入器 V3.1.3** → 点击 **「一键注入 A7R4 拓展菜单 (V3.1.3)」** → 授予 USB 权限 → 3–5 秒注入完成。
+1. 前往 [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) 下载 **`A7R4-Injector-V3.2.2.apk`** 并安装到安卓手机（或本地执行 `python android_app/build_apk.py` 自行构建）。
+2. 双头 Type-C 数据线直连手机与相机 → 打开 **A7R4 注入器 V3.2.2** → 点击 **「一键注入 A7R4 拓展菜单 (V3.2.2)」** → 授予 USB 权限 → 3–5 秒注入完成。
 3. 拔线按 `MENU` 翻到最右侧第 7 类 **「拓展菜单」**：
    - 第 1–5 页：自定义快门音、画幅遮罩、实时直出 LUT 与微调、焦点包围（全部自动记忆）；
-   - **第 6 页「无线快传相册」**：开启 `开 (5GHz 优先)` → 手机先扫左码连 Wi-Fi、再扫右码打开网页相册极速下原图！
+   - **第 6 页「无线快传相册」**：开启 `开 (5GHz 优先)` → 手机先扫左码连 Wi-Fi、再扫右码打开网页相册极速下原图；
+   - **第 7 页「AI 目标识别与追焦」**：将 [`sd_pack/AI_MODELS/`](sd_pack/AI_MODELS/) 拷入 SD 卡根目录 `/AI_MODELS/`，打鸟推荐 **`09_bird_eco80_fast.a7ai`** 或 **`08_bird_fast_v2.a7ai`** + **`仅全图 (极速)`**。
 
 ### 方式 B：Windows 电脑一键注入
 1. 安装依赖（Python 3.10+）：
@@ -118,6 +137,7 @@ python tools/build_v3_addon.py
 - 请务必先备份相机设置与存储卡，且仅用于 **ILCE-7RM4 FW 1.20**，切勿直接套用于其他机型或固件版本。
 - 致谢：
   - [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) — A7R4 扩展菜单主体与内核 LUT 移植
+  - [BlackMaple1203/A7R4-Enhanced](https://github.com/BlackMaple1203/A7R4-Enhanced) — 机内纯内存 INT8 AI 目标检测、追焦联动与 `.a7ai` 模型（第 7 页移植自该项目）
   - [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) — Sony USB Service Mode 协议（MIT）
   - [nolan2628/ZVE10-Plugin](https://github.com/nolan2628/ZVE10-Plugin) — 无线快传相册与 BCM4339 5GHz AP 思路启发
   - A7R3 / A6400 / A7R4A 社区扩展菜单研究者们

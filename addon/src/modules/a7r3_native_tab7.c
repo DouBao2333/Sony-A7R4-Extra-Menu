@@ -9,6 +9,7 @@
 #include "a7r4_focus_bracket.h"
 #include "a7r4_persist.h"
 #include "a7r4_wifi_share.h"
+#include "a7r4_tiny_ai.h"
 #include "a7r3_sys.h"
 
 /* Verified A7R3 v3.10 viewUnified2.so & libObj.so offsets */
@@ -94,7 +95,13 @@
 #define PROC_ID_EXT_WIFI_RESCAN    0x7f20
 #define PROC_ID_EXT_WIFI_CRED      0x7f21
 #define PROC_ID_EXT_WIFI_STATUS    0x7f22
-#define PROC_ID_EXT_MAX            0x7f22
+#define PROC_ID_EXT_AI_MODE        0x7f29
+#define PROC_ID_EXT_AI_CLS         0x7f2a
+#define PROC_ID_EXT_AI_SENS        0x7f2b
+#define PROC_ID_EXT_AI_MODEL       0x7f2c
+#define PROC_ID_EXT_AI_RESCAN      0x7f2d
+#define PROC_ID_EXT_AI_SAHI        0x7f2e
+#define PROC_ID_EXT_MAX            0x7f2e
 
 /* Custom synthetic string resource IDs */
 #define STR_SYN_BASE              0x7f010000u
@@ -217,6 +224,27 @@
 #define STR_SYN_WIFI_CRED_VAL     0x7f010219u
 #define STR_SYN_WIFI_STAT_VAL     0x7f01021au
 
+/* Page 7 「AI 目标识别与追焦」 synthetic strings */
+#define STR_SYN_AI_MODE_T         0x7f010300u
+#define STR_SYN_AI_MODE_G         0x7f010301u
+#define STR_SYN_AI_CLS_T          0x7f010302u
+#define STR_SYN_AI_CLS_G          0x7f010303u
+#define STR_SYN_AI_SENS_T         0x7f010304u
+#define STR_SYN_AI_SENS_G         0x7f010305u
+#define STR_SYN_AI_MOD_T          0x7f010306u
+#define STR_SYN_AI_MOD_G          0x7f010307u
+#define STR_SYN_AI_SCAN_T         0x7f010308u
+#define STR_SYN_AI_SCAN_G         0x7f010309u
+#define STR_SYN_AI_SCAN_DONE      0x7f01030au
+#define STR_SYN_AI_SCAN_OK        0x7f01030bu
+#define STR_SYN_AI_SAHI_T         0x7f01030cu
+#define STR_SYN_AI_SAHI_G         0x7f01030du
+#define STR_SYN_AI_MODE_BASE      0x7f010310u /* 3 items */
+#define STR_SYN_AI_SENS_BASE      0x7f010318u /* 3 items */
+#define STR_SYN_AI_SAHI_BASE      0x7f01031cu /* 3 items */
+#define STR_SYN_AI_CLS_BASE       0x7f010320u /* 8 items */
+#define STR_SYN_AI_MOD_BASE       0x7f010340u /* 16 items */
+
 /* Exact 40-byte A7R3 CmnViewSettingNode layout */
 struct cmn_setting_prop_rec {
     int32_t key;
@@ -304,6 +332,9 @@ static char g_scan_row_msg[32];
 static volatile int g_lut_popup_opening;
 static char g_lut_scan_popup_msg[96];
 static char g_lut_scan_row_msg[32];
+static volatile int g_ai_popup_opening;
+static char g_ai_scan_popup_msg[96];
+static char g_ai_scan_row_msg[32];
 
 static volatile unsigned g_mlt_hits;
 static volatile unsigned g_mgr_hits;
@@ -483,10 +514,10 @@ static void *g_p2_ptrs[6] = {
     &g_p2_nodes[3], &g_p2_nodes[4], &g_p2_nodes[5]
 };
 
-static struct cmn_setting_node g_page_nodes[6];
-static void *g_tab7_page_ptrs[6] = {
+static struct cmn_setting_node g_page_nodes[7];
+static void *g_tab7_page_ptrs[7] = {
     &g_page_nodes[0], &g_page_nodes[1], &g_page_nodes[2], &g_page_nodes[3],
-    &g_page_nodes[4], &g_page_nodes[5]
+    &g_page_nodes[4], &g_page_nodes[5], &g_page_nodes[6]
 };
 
 static struct cmn_setting_node g_tab7_node;
@@ -547,6 +578,68 @@ static const struct cmn_setting_prop_rec g_page6_recs[] = {
     { 0x0b, 1, 6u },
 };
 static const struct cmn_setting_props g_page6_props = { g_page6_recs, 3 };
+
+/* =========================================================================
+ * Page 7 「AI 目标识别与追焦」 declarations
+ * ========================================================================= */
+static struct cmn_setting_node g_p7_nodes[6];
+static void *g_p7_ptrs[6] = {
+    &g_p7_nodes[0], &g_p7_nodes[1], &g_p7_nodes[2],
+    &g_p7_nodes[3], &g_p7_nodes[4], &g_p7_nodes[5]
+};
+
+DECL_TOGGLE_ITEM(g_p7_ai_mode,   STR_SYN_AI_MODE_T, STR_SYN_AI_MODE_G, PROC_ID_EXT_AI_MODE)
+DECL_TOGGLE_ITEM(g_p7_ai_cls,    STR_SYN_AI_CLS_T,  STR_SYN_AI_CLS_G,  PROC_ID_EXT_AI_CLS)
+DECL_TOGGLE_ITEM(g_p7_ai_sens,   STR_SYN_AI_SENS_T, STR_SYN_AI_SENS_G, PROC_ID_EXT_AI_SENS)
+DECL_TOGGLE_ITEM(g_p7_ai_sahi,   STR_SYN_AI_SAHI_T, STR_SYN_AI_SAHI_G, PROC_ID_EXT_AI_SAHI)
+DECL_TOGGLE_ITEM(g_p7_ai_model,  STR_SYN_AI_MOD_T,  STR_SYN_AI_MOD_G,  PROC_ID_EXT_AI_MODEL)
+DECL_TOGGLE_ITEM(g_p7_ai_rescan, STR_SYN_AI_SCAN_T, STR_SYN_AI_SCAN_G, PROC_ID_EXT_AI_RESCAN)
+
+DECL_OPT_REC(g_opt_ai_mode0, STR_SYN_AI_MODE_BASE + 0u, STR_SYN_AI_MODE_G, 0u, 0u, A7R4_AI_MODE_OFF)
+DECL_OPT_REC(g_opt_ai_mode1, STR_SYN_AI_MODE_BASE + 1u, STR_SYN_AI_MODE_G, 0u, 0u, A7R4_AI_MODE_OSD)
+DECL_OPT_REC(g_opt_ai_mode2, STR_SYN_AI_MODE_BASE + 2u, STR_SYN_AI_MODE_G, 0u, 0u, A7R4_AI_MODE_TRACK)
+static struct cmn_setting_node g_ai_mode_nodes[3];
+static void *g_ai_mode_ptrs[3] = {
+    &g_ai_mode_nodes[0], &g_ai_mode_nodes[1], &g_ai_mode_nodes[2]
+};
+
+DECL_OPT_REC(g_opt_ai_sens0, STR_SYN_AI_SENS_BASE + 0u, STR_SYN_AI_SENS_G, 0u, 0u, A7R4_AI_SENS_LOW)
+DECL_OPT_REC(g_opt_ai_sens1, STR_SYN_AI_SENS_BASE + 1u, STR_SYN_AI_SENS_G, 0u, 0u, A7R4_AI_SENS_MID)
+DECL_OPT_REC(g_opt_ai_sens2, STR_SYN_AI_SENS_BASE + 2u, STR_SYN_AI_SENS_G, 0u, 0u, A7R4_AI_SENS_HIGH)
+static struct cmn_setting_node g_ai_sens_nodes[3];
+static void *g_ai_sens_ptrs[3] = {
+    &g_ai_sens_nodes[0], &g_ai_sens_nodes[1], &g_ai_sens_nodes[2]
+};
+
+DECL_OPT_REC(g_opt_ai_sahi0, STR_SYN_AI_SAHI_BASE + 0u, STR_SYN_AI_SAHI_G, 0u, 0u, A7R4_AI_SAHI_AUTO)
+DECL_OPT_REC(g_opt_ai_sahi1, STR_SYN_AI_SAHI_BASE + 1u, STR_SYN_AI_SAHI_G, 0u, 0u, A7R4_AI_SAHI_OFF)
+DECL_OPT_REC(g_opt_ai_sahi2, STR_SYN_AI_SAHI_BASE + 2u, STR_SYN_AI_SAHI_G, 0u, 0u, A7R4_AI_SAHI_ZOOM)
+static struct cmn_setting_node g_ai_sahi_nodes[3];
+static void *g_ai_sahi_ptrs[3] = {
+    &g_ai_sahi_nodes[0], &g_ai_sahi_nodes[1], &g_ai_sahi_nodes[2]
+};
+
+DECL_OPT_REC(g_opt_ai_scan_done, STR_SYN_AI_SCAN_DONE, STR_SYN_AI_SCAN_G, 0u, 0u, 0u)
+DECL_OPT_REC(g_opt_ai_scan_ok,   STR_SYN_AI_SCAN_OK,   STR_SYN_AI_SCAN_G, 0u, 0u, 1u)
+static struct cmn_setting_node g_ai_scan_nodes[2];
+static void *g_ai_scan_ptrs[2] = { &g_ai_scan_nodes[0], &g_ai_scan_nodes[1] };
+
+static struct cmn_setting_prop_rec g_ai_cls_recs[A7AI_MAX_CLASSES][8];
+static struct cmn_setting_props    g_ai_cls_props[A7AI_MAX_CLASSES];
+static struct cmn_setting_node     g_ai_cls_nodes[A7AI_MAX_CLASSES];
+static void *g_ai_cls_ptrs[A7AI_MAX_CLASSES];
+
+static struct cmn_setting_prop_rec g_ai_mod_recs[A7AI_MAX_TOTAL_MODELS][8];
+static struct cmn_setting_props    g_ai_mod_props[A7AI_MAX_TOTAL_MODELS];
+static struct cmn_setting_node     g_ai_mod_nodes[A7AI_MAX_TOTAL_MODELS];
+static void *g_ai_mod_ptrs[A7AI_MAX_TOTAL_MODELS];
+
+static const struct cmn_setting_prop_rec g_page7_recs[] = {
+    { 0x00, 0, STR_SYN_TAB_TITLE },
+    { 0x06, 0, STR_SYN_TAB_TITLE },
+    { 0x0b, 1, 7u },
+};
+static const struct cmn_setting_props g_page7_props = { g_page7_recs, 3 };
 
 /* =========================================================================
  * LUT pages (page 3 & 4) declarations
@@ -969,14 +1062,64 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p6_nodes[4], node_vptr, g_wifi_cred_ptrs, 2, &g_p6_wcred_props);
     zero_node(&g_p6_nodes[5], node_vptr, g_wifi_stat_ptrs, 2, &g_p6_wstat_props);
 
+    zero_node(&g_ai_mode_nodes[0], node_vptr, NULL, 0, &g_opt_ai_mode0_props);
+    zero_node(&g_ai_mode_nodes[1], node_vptr, NULL, 0, &g_opt_ai_mode1_props);
+    zero_node(&g_ai_mode_nodes[2], node_vptr, NULL, 0, &g_opt_ai_mode2_props);
+    zero_node(&g_ai_sens_nodes[0], node_vptr, NULL, 0, &g_opt_ai_sens0_props);
+    zero_node(&g_ai_sens_nodes[1], node_vptr, NULL, 0, &g_opt_ai_sens1_props);
+    zero_node(&g_ai_sens_nodes[2], node_vptr, NULL, 0, &g_opt_ai_sens2_props);
+    zero_node(&g_ai_sahi_nodes[0], node_vptr, NULL, 0, &g_opt_ai_sahi0_props);
+    zero_node(&g_ai_sahi_nodes[1], node_vptr, NULL, 0, &g_opt_ai_sahi1_props);
+    zero_node(&g_ai_sahi_nodes[2], node_vptr, NULL, 0, &g_opt_ai_sahi2_props);
+    zero_node(&g_ai_scan_nodes[0], node_vptr, NULL, 0, &g_opt_ai_scan_done_props);
+    zero_node(&g_ai_scan_nodes[1], node_vptr, NULL, 0, &g_opt_ai_scan_ok_props);
+    for (i = 0u; i < (unsigned)A7AI_MAX_CLASSES; i++) {
+        uint32_t sid = STR_SYN_AI_CLS_BASE + i;
+        g_ai_cls_recs[i][0] = (struct cmn_setting_prop_rec){ 0x00, 0, sid };
+        g_ai_cls_recs[i][1] = (struct cmn_setting_prop_rec){ 0x01, 0, 0u };
+        g_ai_cls_recs[i][2] = (struct cmn_setting_prop_rec){ 0x05, 0, 0u };
+        g_ai_cls_recs[i][3] = (struct cmn_setting_prop_rec){ 0x06, 0, STR_SYN_AI_CLS_G };
+        g_ai_cls_recs[i][4] = (struct cmn_setting_prop_rec){ 0x0b, 1, 0u };
+        g_ai_cls_recs[i][5] = (struct cmn_setting_prop_rec){ 0x0c, 1, 1u };
+        g_ai_cls_recs[i][6] = (struct cmn_setting_prop_rec){ 0x0f, 1, i };
+        g_ai_cls_recs[i][7] = (struct cmn_setting_prop_rec){ 0x10, 1, i };
+        g_ai_cls_props[i].recs = g_ai_cls_recs[i];
+        g_ai_cls_props[i].count = 8;
+        zero_node(&g_ai_cls_nodes[i], node_vptr, NULL, 0, &g_ai_cls_props[i]);
+        g_ai_cls_ptrs[i] = &g_ai_cls_nodes[i];
+    }
+    for (i = 0u; i < (unsigned)A7AI_MAX_TOTAL_MODELS; i++) {
+        uint32_t sid = STR_SYN_AI_MOD_BASE + i;
+        g_ai_mod_recs[i][0] = (struct cmn_setting_prop_rec){ 0x00, 0, sid };
+        g_ai_mod_recs[i][1] = (struct cmn_setting_prop_rec){ 0x01, 0, 0u };
+        g_ai_mod_recs[i][2] = (struct cmn_setting_prop_rec){ 0x05, 0, 0u };
+        g_ai_mod_recs[i][3] = (struct cmn_setting_prop_rec){ 0x06, 0, STR_SYN_AI_MOD_G };
+        g_ai_mod_recs[i][4] = (struct cmn_setting_prop_rec){ 0x0b, 1, 0u };
+        g_ai_mod_recs[i][5] = (struct cmn_setting_prop_rec){ 0x0c, 1, 1u };
+        g_ai_mod_recs[i][6] = (struct cmn_setting_prop_rec){ 0x0f, 1, i };
+        g_ai_mod_recs[i][7] = (struct cmn_setting_prop_rec){ 0x10, 1, i };
+        g_ai_mod_props[i].recs = g_ai_mod_recs[i];
+        g_ai_mod_props[i].count = 8;
+        zero_node(&g_ai_mod_nodes[i], node_vptr, NULL, 0, &g_ai_mod_props[i]);
+        g_ai_mod_ptrs[i] = &g_ai_mod_nodes[i];
+    }
+
+    zero_node(&g_p7_nodes[0], node_vptr, g_ai_mode_ptrs, 3,                     &g_p7_ai_mode_props);
+    zero_node(&g_p7_nodes[1], node_vptr, g_ai_cls_ptrs,  A7AI_MAX_CLASSES,      &g_p7_ai_cls_props);
+    zero_node(&g_p7_nodes[2], node_vptr, g_ai_sens_ptrs, 3,                     &g_p7_ai_sens_props);
+    zero_node(&g_p7_nodes[3], node_vptr, g_ai_sahi_ptrs, 3,                     &g_p7_ai_sahi_props);
+    zero_node(&g_p7_nodes[4], node_vptr, g_ai_mod_ptrs,  A7AI_MAX_TOTAL_MODELS, &g_p7_ai_model_props);
+    zero_node(&g_p7_nodes[5], node_vptr, g_ai_scan_ptrs, 2,                     &g_p7_ai_rescan_props);
+
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
     zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 6, &g_page3_props);
     zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 5, &g_page4_props);
     zero_node(&g_page_nodes[4], node_vptr, g_p5_ptrs, 5, &g_page5_props);
     zero_node(&g_page_nodes[5], node_vptr, g_p6_ptrs, 6, &g_page6_props);
+    zero_node(&g_page_nodes[6], node_vptr, g_p7_ptrs, 6, &g_page7_props);
 
-    zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 6, &g_tab7_props);
+    zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 7, &g_tab7_props);
 }
 
 /* =========================================================================
@@ -1064,8 +1207,35 @@ static void format_lut_scan_strings(int cnt)
     }
 }
 
+static void format_ai_scan_strings(int cnt)
+{
+    unsigned ucnt = (cnt < 0) ? 0u : (unsigned)cnt;
+    unsigned pos;
+
+    pos = append_uint(g_ai_scan_row_msg, 0u, (unsigned)sizeof(g_ai_scan_row_msg), ucnt);
+    append_cstr(g_ai_scan_row_msg, pos, (unsigned)sizeof(g_ai_scan_row_msg), " 个模型");
+
+    if (cnt > 0) {
+        pos = append_cstr(g_ai_scan_popup_msg, 0u, (unsigned)sizeof(g_ai_scan_popup_msg), "刷新成功！找到 ");
+        pos = append_uint(g_ai_scan_popup_msg, pos, (unsigned)sizeof(g_ai_scan_popup_msg), ucnt);
+        append_cstr(g_ai_scan_popup_msg, pos, (unsigned)sizeof(g_ai_scan_popup_msg), " 个 .a7ai 模型");
+    } else {
+        append_cstr(g_ai_scan_popup_msg, 0u, (unsigned)sizeof(g_ai_scan_popup_msg), "未找到 SD 卡模型（可用内置模型）");
+    }
+}
+
 static const char *lookup_synthetic_utf8(unsigned res_id)
 {
+    if (res_id >= STR_SYN_AI_MODE_BASE && res_id < STR_SYN_AI_MODE_BASE + A7R4_AI_MODE_COUNT)
+        return a7r4_ai_mode_label((int)(res_id - STR_SYN_AI_MODE_BASE));
+    if (res_id >= STR_SYN_AI_SENS_BASE && res_id < STR_SYN_AI_SENS_BASE + A7R4_AI_SENS_COUNT)
+        return a7r4_ai_sens_label((int)(res_id - STR_SYN_AI_SENS_BASE));
+    if (res_id >= STR_SYN_AI_SAHI_BASE && res_id < STR_SYN_AI_SAHI_BASE + A7R4_AI_SAHI_COUNT)
+        return a7r4_ai_sahi_label((int)(res_id - STR_SYN_AI_SAHI_BASE));
+    if (res_id >= STR_SYN_AI_CLS_BASE && res_id < STR_SYN_AI_CLS_BASE + A7AI_MAX_CLASSES)
+        return a7r4_ai_target_cls_label((int)(res_id - STR_SYN_AI_CLS_BASE));
+    if (res_id >= STR_SYN_AI_MOD_BASE && res_id < STR_SYN_AI_MOD_BASE + A7AI_MAX_TOTAL_MODELS)
+        return a7r4_ai_model_name((int)(res_id - STR_SYN_AI_MOD_BASE));
     if (res_id >= STR_SYN_LUT_ITEM_BASE && res_id < STR_SYN_LUT_ITEM_BASE + A7R4_LUT_MAX_TOTAL)
         return a7r4_lut_get_name((int)(res_id - STR_SYN_LUT_ITEM_BASE));
     if (res_id >= STR_SYN_LUT_PACK_BASE && res_id < STR_SYN_LUT_PACK_BASE + A7R4_LUT_MAX_PACKS)
@@ -1173,6 +1343,53 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_WIFI_SCAN_GO: return "立即刷新";
     case STR_SYN_WIFI_CRED_VAL: return a7r4_wifi_share_cred_text();
     case STR_SYN_WIFI_STAT_VAL: return a7r4_wifi_share_status_text();
+    /* ---- page 7 AI 目标识别与追焦 ---- */
+    case STR_SYN_AI_MODE_T:    return "AI 目标识别模式";
+    case STR_SYN_AI_MODE_G: {
+        static char g_ai_mode_guide[160];
+        unsigned pos;
+        if (a7r4_ai_get_mode() == A7R4_AI_MODE_OFF)
+            return "机内纯内存 INT8 AI 识别（飞机/鸟/车/宠物）；可选仅框选或联动索尼实时追焦";
+        pos = append_cstr(g_ai_mode_guide, 0u, (unsigned)sizeof(g_ai_mode_guide),
+                          a7r4_ai_mode_label(a7r4_ai_get_mode()));
+        pos = append_cstr(g_ai_mode_guide, pos, (unsigned)sizeof(g_ai_mode_guide), "｜推理 ");
+        pos = append_uint(g_ai_mode_guide, pos, (unsigned)sizeof(g_ai_mode_guide),
+                          a7r4_ai_last_inf_ms());
+        pos = append_cstr(g_ai_mode_guide, pos, (unsigned)sizeof(g_ai_mode_guide), "ms｜帧数 ");
+        pos = append_uint(g_ai_mode_guide, pos, (unsigned)sizeof(g_ai_mode_guide),
+                          a7r4_ai_frames_run());
+        if (a7r4_ai_last_det_cls() > 0) {
+            pos = append_cstr(g_ai_mode_guide, pos, (unsigned)sizeof(g_ai_mode_guide), "｜");
+            pos = append_cstr(g_ai_mode_guide, pos, (unsigned)sizeof(g_ai_mode_guide),
+                              a7r4_ai_target_cls_label(a7r4_ai_last_det_cls()));
+            pos = append_cstr(g_ai_mode_guide, pos, (unsigned)sizeof(g_ai_mode_guide), " ");
+            pos = append_uint(g_ai_mode_guide, pos, (unsigned)sizeof(g_ai_mode_guide),
+                              (unsigned)a7r4_ai_last_det_conf());
+            append_cstr(g_ai_mode_guide, pos, (unsigned)sizeof(g_ai_mode_guide), "%");
+        }
+        return g_ai_mode_guide;
+    }
+    case STR_SYN_AI_CLS_T:     return "AI 识别目标";
+    case STR_SYN_AI_CLS_G:     return "选择检测全部前景类别，或仅锁定指定类别（按所选模型自动更新）";
+    case STR_SYN_AI_SENS_T:    return "AI 检测灵敏度";
+    case STR_SYN_AI_SENS_G:    return "调整置信度阈值：严格减少误框，灵敏提升远距离小目标召回";
+    case STR_SYN_AI_SAHI_T:    return "AI 远距小目标增强";
+    case STR_SYN_AI_SAHI_G:    return "利用 640x426 高清取景帧做 2x/2.5x 局部裁剪，大幅提升远距小目标识别";
+    case STR_SYN_AI_MOD_T:     return "选择 AI 模型";
+    case STR_SYN_AI_MOD_G:     return "使用内置模型，或加载 SD 卡 /AI_MODELS/*.a7ai 扩展模型";
+    case STR_SYN_AI_SCAN_T:    return "刷新SD卡 AI 模型";
+    case STR_SYN_AI_SCAN_G:    return "扫描卡1/卡2 /AI_MODELS/ 目录下的 .a7ai 模型文件";
+    case STR_SYN_AI_SCAN_DONE: {
+        int cnt = a7r4_ai_sd_model_count();
+        if (g_ai_popup_opening) {
+            if (g_ai_scan_popup_msg[0] == '\0')
+                format_ai_scan_strings(cnt);
+            return g_ai_scan_popup_msg;
+        }
+        format_ai_scan_strings(cnt);
+        return g_ai_scan_row_msg;
+    }
+    case STR_SYN_AI_SCAN_OK:   return "确定";
     /* ---- page 5 焦点包围 ---- */
     case STR_SYN_FB_COUNT_T:  return "焦点包围张数";
     case STR_SYN_FB_COUNT_G:  return "设置焦点包围拍摄的张数（3-30 张）";
@@ -1331,6 +1548,21 @@ static int tab7_popup_open_hook(void *popup, void *open_info, void *node)
         g_lut_popup_opening = 0;
         a7r3_dsb();
         return rc;
+    }
+    if (node == &g_p7_nodes[5]) {
+        int cnt = a7r4_ai_rescan_sd_sync();
+        int rc;
+        format_ai_scan_strings(cnt);
+        g_ai_popup_opening = 1;
+        a7r3_dsb();
+        rc = g_real_popup_open(popup, open_info, node);
+        g_ai_popup_opening = 0;
+        a7r3_dsb();
+        return rc;
+    }
+    if (node == &g_p7_nodes[4] && a7r4_ai_sd_model_count() == 0) {
+        int cnt = a7r4_ai_rescan_sd_sync();
+        format_ai_scan_strings(cnt);
     }
     return g_real_popup_open(popup, open_info, node);
 }
@@ -1726,6 +1958,24 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
         case PROC_ID_EXT_WIFI_STATUS:
             *out_val = 0;
             return 1;
+        case PROC_ID_EXT_AI_MODE:
+            *out_val = a7r4_ai_get_mode();
+            return 1;
+        case PROC_ID_EXT_AI_CLS:
+            *out_val = a7r4_ai_get_target_cls();
+            return 1;
+        case PROC_ID_EXT_AI_SENS:
+            *out_val = a7r4_ai_get_sens();
+            return 1;
+        case PROC_ID_EXT_AI_SAHI:
+            *out_val = a7r4_ai_get_sahi_mode();
+            return 1;
+        case PROC_ID_EXT_AI_MODEL:
+            *out_val = a7r4_ai_get_selected_model();
+            return 1;
+        case PROC_ID_EXT_AI_RESCAN:
+            *out_val = 0;
+            return 1;
         default:
             *out_val = 0;
             return 1;
@@ -1876,6 +2126,34 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             if (val == 1)
                 a7r4_wifi_share_set_qr_visible(0);
             return 1;
+        case PROC_ID_EXT_AI_MODE:
+            a7r4_ai_set_mode(val);
+            a7r4_persist_mark_dirty();
+            return 1;
+        case PROC_ID_EXT_AI_CLS:
+            a7r4_ai_set_target_cls(val);
+            a7r4_persist_mark_dirty();
+            return 1;
+        case PROC_ID_EXT_AI_SENS:
+            a7r4_ai_set_sens(val);
+            a7r4_persist_mark_dirty();
+            return 1;
+        case PROC_ID_EXT_AI_SAHI:
+            a7r4_ai_set_sahi_mode(val);
+            a7r4_persist_mark_dirty();
+            return 1;
+        case PROC_ID_EXT_AI_MODEL:
+            if (val >= a7r4_ai_model_count()) {
+                int cnt = a7r4_ai_rescan_sd_sync();
+                format_ai_scan_strings(cnt);
+                a7r4_ai_select_model(0);
+            } else {
+                a7r4_ai_select_model(val);
+            }
+            a7r4_persist_mark_dirty();
+            return 1;
+        case PROC_ID_EXT_AI_RESCAN:
+            return 1;
         default:
             return 1;
         }
@@ -1954,6 +2232,16 @@ static int mgr_is_disable_val_hook(void *mgr, int proc_id, int val)
         int vis = a7r4_lut_pack_count();
         return (val >= 0 && val < vis) ? 0 : 1;
     }
+    if (proc_id == PROC_ID_EXT_AI_CLS) {
+        int vis = a7r4_ai_target_cls_count();
+        if (vis < 2) vis = 2;
+        return (val >= 0 && val < vis) ? 0 : 1;
+    }
+    if (proc_id == PROC_ID_EXT_AI_MODEL) {
+        int cnt = a7r4_ai_model_count();
+        int vis = (cnt < 2) ? 2 : cnt;
+        return (val >= 0 && val < vis) ? 0 : 1;
+    }
     if (is_ext_proc(proc_id))
         return 0;
     return g_real_is_disable_val(mgr, proc_id, val);
@@ -1978,6 +2266,9 @@ static int mgr_exec_hook(void *mgr, int proc_id)
         case PROC_ID_EXT_LUT_RESCAN:
             (void)a7r4_lut_rescan_sd_sync();
             return 1;
+        case PROC_ID_EXT_AI_RESCAN:
+            (void)a7r4_ai_rescan_sd_sync();
+            return 1;
         case PROC_ID_EXT_FB_START:
             a7r4_fbr_start();
             return 1;
@@ -1995,6 +2286,7 @@ static int mgr_exec_hook(void *mgr, int proc_id)
             a7r4_lut_reset();
             a7r4_fbr_reset();
             a7r4_wifi_share_set_mode(A7R4_WIFI_MODE_OFF);
+            a7r4_ai_reset();
             a7r4_persist_clear();
             return 1;
         default:

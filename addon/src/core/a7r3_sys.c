@@ -133,6 +133,11 @@ void a7r3_futex_wake(volatile unsigned *addr)
     a7r3_sys4(A7R3_SYS_FUTEX, (long)addr, A7R3_FUTEX_WAKE_PRIV, 1, 0, 0, 0);
 }
 
+void a7r3_futex_wake_all(volatile unsigned *addr)
+{
+    a7r3_sys4(A7R3_SYS_FUTEX, (long)addr, A7R3_FUTEX_WAKE_PRIV, 0x7fffffff, 0, 0, 0);
+}
+
 static int lower_ch(int c)
 {
     return (c >= 'A' && c <= 'Z') ? c + 32 : c;

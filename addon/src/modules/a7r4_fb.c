@@ -18,7 +18,10 @@
 #define FB_FALLBACK_FLIP_B 0x22b1d000UL
 
 #define PB_PX_MAX 640u
+#define AI_PX_MAX 1024u
 #define PB_SUPPRESS_GRACE_MS 300u
+
+extern int a7r4_ai_allow_osd_stamp(void) __attribute__((weak));
 
 typedef int (*ioctl_fn)(int fd, unsigned long req, unsigned long arg);
 
@@ -68,6 +71,16 @@ static int g_pb_cur_cy = -1;
 static int g_pb_cur_hw = -1;
 static int g_pb_cur_hh = -1;
 static int g_pb_cur_style = -1;
+
+/* ---- live-view AI box state ---- */
+static struct pb_px g_ai_px[AI_PX_MAX];
+static volatile unsigned g_ai_px_cnt;
+static volatile int g_ai_box_active;
+static volatile int g_ai_in_ioctl;
+static volatile int g_ai_updating;
+static volatile int g_ai_stamp_abort;
+static int g_ai_cur_cx = -1, g_ai_cur_cy = -1, g_ai_cur_hw = -1, g_ai_cur_hh = -1;
+static int g_ai_cur_cls = -1, g_ai_cur_locked = -1;
 
 /* ------------------------------------------------------------------ */
 /* Surface discovery                                                   */
@@ -240,6 +253,8 @@ void a7r4_fb_close(void)
 {
     g_pb_box_active = 0;
     g_pb_px_cnt = 0u;
+    g_ai_box_active = 0;
+    g_ai_px_cnt = 0u;
     unmap_region(&g_map_a);
     unmap_region(&g_map_b);
     g_flip_va = NULL;
@@ -675,6 +690,238 @@ int a7r4_fb_rect_overlay_is_active(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* Live-view AI detection reticle overlay (flipA + flipB)              */
+/* ------------------------------------------------------------------ */
+
+static void ai_set_px(int x, int y, uint16_t color)
+{
+    unsigned i, n = g_ai_px_cnt;
+    if (x < 0 || x >= (int)A7R4_FB_W || y < 0 || y >= (int)A7R4_FB_H)
+        return;
+    for (i = 0u; i < n; i++) {
+        if ((int)g_ai_px[i].x == x && (int)g_ai_px[i].y == y) {
+            g_ai_px[i].drawn = color;
+            return;
+        }
+    }
+    if (n < AI_PX_MAX) {
+        g_ai_px[n].x = (uint16_t)x;
+        g_ai_px[n].y = (uint16_t)y;
+        g_ai_px[n].orig = 0u;
+        g_ai_px[n].drawn = color;
+        g_ai_px_cnt = n + 1u;
+    }
+}
+
+static void ai_fill_rect(int x0, int y0, int w, int h, uint16_t color)
+{
+    int dx, dy;
+    for (dy = 0; dy < h; dy++)
+        for (dx = 0; dx < w; dx++)
+            ai_set_px(x0 + dx, y0 + dy, color);
+}
+
+static void ai_draw_badge(int x0, int y0, int cls, uint16_t fg, uint16_t bg)
+{
+    static const uint8_t g_glyphs[7][5] = {
+        { 0xE, 0x9, 0xE, 0x9, 0xE }, /* 1: B */
+        { 0x7, 0x8, 0x8, 0x8, 0x7 }, /* 2: C */
+        { 0xE, 0x9, 0xE, 0x8, 0x8 }, /* 3: P */
+        { 0x9, 0x9, 0xF, 0x1, 0x1 }, /* 4: 4 */
+        { 0xF, 0x8, 0xE, 0x1, 0xE }, /* 5: 5 */
+        { 0x7, 0x8, 0xE, 0x9, 0x6 }, /* 6: 6 */
+        { 0xF, 0x1, 0x2, 0x4, 0x4 }, /* 7: 7 */
+    };
+    int gi = cls - 1;
+    int r, c;
+    if (gi < 0 || gi >= 7)
+        return;
+    ai_fill_rect(x0 - 1, y0 - 1, 6, 7, bg);
+    for (r = 0; r < 5; r++) {
+        uint8_t row = g_glyphs[gi][r];
+        for (c = 0; c < 4; c++) {
+            if ((row >> (3 - c)) & 1u)
+                ai_set_px(x0 + c, y0 + r, fg);
+        }
+    }
+}
+
+static void ai_build_reticle(int cx, int cy, int hw, int hh, int cls, int conf_pct, int locked)
+{
+    uint16_t col_fg;
+    uint16_t col_bg = A7R4_RGBA4444(0, 0, 0, 13);
+    int x0 = cx - hw, y0 = cy - hh;
+    int x1 = cx + hw, y1 = cy + hh;
+    int arm = 12;
+    int t = 2;
+    int bar_w;
+
+    if (locked)
+        col_fg = A7R4_RGBA4444(2, 15, 4, 15);   /* green: Sony Real-Time Tracking active */
+    else if (cls == 1)
+        col_fg = A7R4_RGBA4444(2, 15, 15, 15);  /* cyan: class 1 */
+    else if (cls == 2)
+        col_fg = A7R4_RGBA4444(15, 14, 1, 15);  /* yellow: class 2 */
+    else if (cls == 3)
+        col_fg = A7R4_RGBA4444(15, 5, 15, 15);  /* magenta: class 3 */
+    else
+        col_fg = A7R4_RGBA4444(15, 9, 1, 15);   /* orange: custom class */
+
+    if (arm > hw) arm = hw;
+    if (arm > hh) arm = hh;
+    g_ai_px_cnt = 0u;
+
+    ai_fill_rect(x0 - 1, y0 - 1, arm + 2, t + 2, col_bg);
+    ai_fill_rect(x0 - 1, y0 - 1, t + 2, arm + 2, col_bg);
+    ai_fill_rect(x1 - arm, y0 - 1, arm + 2, t + 2, col_bg);
+    ai_fill_rect(x1 - 1, y0 - 1, t + 2, arm + 2, col_bg);
+    ai_fill_rect(x0 - 1, y1 - 1, arm + 2, t + 2, col_bg);
+    ai_fill_rect(x0 - 1, y1 - arm, t + 2, arm + 2, col_bg);
+    ai_fill_rect(x1 - arm, y1 - 1, arm + 2, t + 2, col_bg);
+    ai_fill_rect(x1 - 1, y1 - arm, t + 2, arm + 2, col_bg);
+    ai_fill_rect(cx - 2, cy - 2, 4, 4, col_bg);
+
+    ai_fill_rect(x0, y0, arm, t, col_fg);
+    ai_fill_rect(x0, y0, t, arm, col_fg);
+    ai_fill_rect(x1 - arm + 1, y0, arm, t, col_fg);
+    ai_fill_rect(x1 - 1, y0, t, arm, col_fg);
+    ai_fill_rect(x0, y1 - 1, arm, t, col_fg);
+    ai_fill_rect(x0, y1 - arm + 1, t, arm, col_fg);
+    ai_fill_rect(x1 - arm + 1, y1 - 1, arm, t, col_fg);
+    ai_fill_rect(x1 - 1, y1 - arm + 1, t, arm, col_fg);
+    ai_fill_rect(cx - 1, cy - 1, 2, 2, col_fg);
+
+    if (y0 >= 10) {
+        ai_draw_badge(x0 + 1, y0 - 8, cls, col_fg, col_bg);
+        if (conf_pct < 0) conf_pct = 0;
+        if (conf_pct > 100) conf_pct = 100;
+        bar_w = (conf_pct * 24) / 100;
+        if (bar_w < 2) bar_w = 2;
+        ai_fill_rect(x0 + 8, y0 - 7, 26, 4, col_bg);
+        ai_fill_rect(x0 + 9, y0 - 6, bar_w, 2, col_fg);
+    }
+}
+
+static void ai_stamp_pixels(int refresh_orig)
+{
+    unsigned i, n = g_ai_px_cnt;
+    if (!g_fb_ok || !n)
+        return;
+    for (i = 0u; i < n; i++) {
+        unsigned x, y, off;
+        uint16_t cur, curb, drawn;
+        if ((i & 63u) == 0u && g_ai_stamp_abort) {
+            a7r3_dsb();
+            return;
+        }
+        x = g_ai_px[i].x;
+        y = g_ai_px[i].y;
+        off = lin_off(x, y);
+        cur = g_flip_va[off];
+        curb = g_flip_vb[off];
+        drawn = g_ai_px[i].drawn;
+        if (refresh_orig) {
+            if (curb != drawn)
+                g_ai_px[i].orig = curb;
+            else if (cur != drawn)
+                g_ai_px[i].orig = cur;
+        }
+        g_flip_va[off] = drawn;
+        g_flip_vb[off] = drawn;
+    }
+    a7r3_dsb();
+}
+
+void a7r4_fb_ai_box_hide(void)
+{
+    unsigned i, n;
+    int spin;
+
+    if (!g_ai_box_active && g_ai_px_cnt == 0u)
+        return;
+    g_ai_stamp_abort = 1;
+    g_ai_updating = 1;
+    g_ai_box_active = 0;
+    a7r3_dsb();
+    for (spin = 0; spin < 200 && g_ai_in_ioctl; spin++)
+        a7r3_nanosleep_ms(1u);
+
+    n = g_ai_px_cnt;
+    if (g_fb_ok && n) {
+        for (i = 0u; i < n; i++) {
+            unsigned off = lin_off(g_ai_px[i].x, g_ai_px[i].y);
+            uint16_t drawn = g_ai_px[i].drawn;
+            uint16_t orig = g_ai_px[i].orig;
+            if (g_flip_va[off] == drawn) g_flip_va[off] = orig;
+            if (g_flip_vb[off] == drawn) g_flip_vb[off] = orig;
+        }
+        a7r3_dsb();
+    }
+    g_ai_px_cnt = 0u;
+    g_ai_cur_cx = -1;
+    a7r3_dsb();
+    g_ai_stamp_abort = 0;
+    g_ai_updating = 0;
+    a7r3_dsb();
+}
+
+void a7r4_fb_ai_box_show(int cx, int cy, int hw, int hh, int cls, int conf_pct, int locked)
+{
+    int spin;
+    if (g_ov_active)
+        return;
+    if (cx < 8) cx = 8;
+    else if (cx >= (int)A7R4_FB_W - 8) cx = (int)A7R4_FB_W - 9;
+    if (cy < 12) cy = 12;
+    else if (cy >= (int)A7R4_FB_H - 8) cy = (int)A7R4_FB_H - 9;
+    if (hw < 16) hw = 16;
+    if (hh < 14) hh = 14;
+    if (cx - hw < 2) hw = cx - 2;
+    if (cx + hw >= (int)A7R4_FB_W - 2) hw = (int)A7R4_FB_W - 3 - cx;
+    if (cy - hh < 10) hh = cy - 10;
+    if (cy + hh >= (int)A7R4_FB_H - 2) hh = (int)A7R4_FB_H - 3 - cy;
+    if (hw < 10) hw = 10;
+    if (hh < 10) hh = 10;
+
+    if (!g_fb_ok && a7r4_fb_init() != 0)
+        return;
+    if (!g_ioctl_got)
+        (void)a7r4_fb_install_ioctl_hook();
+
+    if (g_ai_box_active && g_ai_cur_cx >= 0 &&
+        g_ai_cur_cls == cls && g_ai_cur_locked == locked) {
+        int dcx = cx - g_ai_cur_cx;
+        int dcy = cy - g_ai_cur_cy;
+        int dhw = hw - g_ai_cur_hw;
+        int dhh = hh - g_ai_cur_hh;
+        if (dcx < 0) dcx = -dcx;
+        if (dcy < 0) dcy = -dcy;
+        if (dhw < 0) dhw = -dhw;
+        if (dhh < 0) dhh = -dhh;
+        if (dcx <= 2 && dcy <= 2 && dhw <= 2 && dhh <= 2)
+            return;
+    }
+
+    a7r4_fb_ai_box_hide();
+    g_ai_updating = 1;
+    a7r3_dsb();
+    for (spin = 0; spin < 20 && g_ai_in_ioctl; spin++)
+        a7r3_nanosleep_ms(1u);
+    ai_build_reticle(cx, cy, hw, hh, cls, conf_pct, locked);
+    ai_stamp_pixels(1);
+    g_ai_cur_cx = cx;
+    g_ai_cur_cy = cy;
+    g_ai_cur_hw = hw;
+    g_ai_cur_hh = hh;
+    g_ai_cur_cls = cls;
+    g_ai_cur_locked = locked;
+    g_ai_box_active = 1;
+    a7r3_dsb();
+    g_ai_updating = 0;
+    a7r3_dsb();
+}
+
+/* ------------------------------------------------------------------ */
 /* GPU ioctl hook                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -683,18 +930,11 @@ static int fb_ioctl_hook(int fd, unsigned long req, unsigned long arg)
 {
     int rc;
 
-    if (!g_fb_ok || (!g_pb_box_active && !g_ov_active) || (req & 0xff00u) != 0x8200u)
+    if (!g_fb_ok || (!g_pb_box_active && !g_ov_active && !g_ai_box_active) ||
+        (req & 0xff00u) != 0x8200u)
         return g_orig_ioctl(fd, req, arg);
     rc = g_orig_ioctl(fd, req, arg);
     if (req == 0xc0048211UL || req == 0xc0048212UL) {
-        if (g_pb_box_active && !g_pb_updating && a7r3_pb_focus_allow_stamp()) {
-            g_pb_in_ioctl = 1;
-            a7r3_dsb();
-            if (g_pb_box_active && !g_pb_updating && a7r3_pb_focus_allow_stamp())
-                a7r4_fb_pb_box_native_draw();
-            g_pb_in_ioctl = 0;
-            a7r3_dsb();
-        }
         if (g_ov_active && !g_ov_updating && g_ov_src) {
             g_ov_in_ioctl = 1;
             a7r3_dsb();
@@ -705,6 +945,21 @@ static int fb_ioctl_hook(int fd, unsigned long req, unsigned long arg)
                 a7r3_dsb();
             }
             g_ov_in_ioctl = 0;
+            a7r3_dsb();
+        } else if (g_pb_box_active && !g_pb_updating && a7r3_pb_focus_allow_stamp()) {
+            g_pb_in_ioctl = 1;
+            a7r3_dsb();
+            if (g_pb_box_active && !g_pb_updating && a7r3_pb_focus_allow_stamp())
+                a7r4_fb_pb_box_native_draw();
+            g_pb_in_ioctl = 0;
+            a7r3_dsb();
+        } else if (g_ai_box_active && !g_ai_updating &&
+                   a7r4_ai_allow_osd_stamp && a7r4_ai_allow_osd_stamp()) {
+            g_ai_in_ioctl = 1;
+            a7r3_dsb();
+            if (g_ai_box_active && !g_ai_updating && a7r4_ai_allow_osd_stamp())
+                ai_stamp_pixels(0);
+            g_ai_in_ioctl = 0;
             a7r3_dsb();
         }
     }
@@ -742,6 +997,7 @@ void a7r4_fb_remove_ioctl_hook(void)
 {
     a7r4_fb_pb_box_hide();
     a7r4_fb_rect_overlay_hide();
+    a7r4_fb_ai_box_hide();
     if (!g_ioctl_got || !g_orig_ioctl)
         return;
     *g_ioctl_got = (unsigned long)(uintptr_t)g_orig_ioctl;

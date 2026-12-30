@@ -56,6 +56,7 @@ void  a7r3_nanosleep_ms(unsigned ms);
 unsigned a7r3_now_ms(void);
 void  a7r3_futex_wait(volatile unsigned *addr, unsigned expected, unsigned timeout_ms);
 void  a7r3_futex_wake(volatile unsigned *addr);
+void  a7r3_futex_wake_all(volatile unsigned *addr);
 
 static inline void a7r3_dsb(void)
 {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Cross-compile Sony A7R4 Extra Menu V3.1.3 addon_a7r4_stage2.so
-(full 5-page auto-persistence + Page 6 5GHz Wi-Fi HTTP Photo Gallery & Dual-QR Overlay)
+"""Cross-compile Sony A7R4 Extra Menu V3.2.2 addon_a7r4_stage2.so
+(full auto-persistence + Page 6 5GHz Wi-Fi Gallery + Page 7 Cortex-A5 INT8 AI Detection & Tracking)
 using ziglang cc + user-extracted camera /lib stubs + pyelftools strict validation.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ADDON = ROOT / "addon"
 SRC = ADDON / "src"
 FW_LIB = Path(os.environ.get("A7R4_FW_LIB", str(ROOT / "fw_lib")))
-OUT_SO = ROOT / "build_v3" / "addon_a7r4_stage2_v3.1.3.so"
+OUT_SO = ROOT / "build_v3" / "addon_a7r4_stage2_v3.2.2.so"
 
 SRCS = [
     SRC / "core" / "a7r3_sys.c",
@@ -42,6 +42,7 @@ SRCS = [
     SRC / "modules" / "a7r4_wifi_share.c",
     SRC / "entries" / "a7r4_stage2.c",
 ]
+AI_SRC = SRC / "modules" / "a7r4_tiny_ai.c"
 
 
 def strip_relcount(path: Path) -> bool:
@@ -128,6 +129,24 @@ def main() -> int:
                 f"Missing {FW_LIB / fn}. Extract camera /lib stubs into fw_lib/ or set A7R4_FW_LIB."
             )
     OUT_SO.parent.mkdir(parents=True, exist_ok=True)
+    ai_obj = OUT_SO.parent / "a7r4_tiny_ai.o"
+    ai_cmd = [
+        sys.executable, "-m", "ziglang", "cc",
+        "--target=arm-linux-gnueabi", "-mcpu=cortex_a5", "-mfpu=none", "-mfloat-abi=soft",
+        "-c", "-fPIC", "-O3",
+        "-nostdlib", "-ffreestanding", "-fno-builtin", "-fno-exceptions",
+        "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
+        "-fvisibility=hidden",
+        f"-ffile-prefix-map={ROOT}=.",
+        f"-I{SRC / 'core'}", f"-I{SRC / 'modules'}",
+        "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
+        "-o", str(ai_obj), str(AI_SRC.relative_to(ROOT)),
+    ]
+    print("[*] Compiling a7r4_tiny_ai.c with Cortex-A5 -O3 ...")
+    r = subprocess.run(ai_cmd, cwd=str(ROOT))
+    if r.returncode != 0:
+        return r.returncode
+
     cmd = [
         sys.executable, "-m", "ziglang", "cc",
         "--target=arm-linux-gnueabi", "-shared", "-fPIC", "-O2",
@@ -143,8 +162,9 @@ def main() -> int:
         "-l:libc-2.11.2.so", "-l:libdl-2.11.2.so", "-l:libpthread-2.11.2.so",
         "-o", str(OUT_SO),
         *[str(s.relative_to(ROOT)) for s in SRCS],
+        str(ai_obj.relative_to(ROOT)),
     ]
-    print("[*] Compiling V3.1.3 addon_a7r4_stage2.so with ziglang cc ...")
+    print("[*] Linking V3.2.2 addon_a7r4_stage2.so with ziglang cc ...")
     r = subprocess.run(cmd, cwd=str(ROOT))
     if r.returncode != 0:
         return r.returncode
@@ -155,7 +175,7 @@ def main() -> int:
 
     shutil.copyfile(OUT_SO, ROOT / "toolkit" / "build" / "addon_a7r4_stage2.so")
     shutil.copyfile(OUT_SO, ROOT / "android_app" / "assets" / "addon_a7r4_stage2.so")
-    print("[+] Deployed V3.1.3 addon_a7r4_stage2.so -> toolkit/build & android_app/assets!")
+    print("[+] Deployed V3.2.2 addon_a7r4_stage2.so -> toolkit/build & android_app/assets!")
     return 0
 
 

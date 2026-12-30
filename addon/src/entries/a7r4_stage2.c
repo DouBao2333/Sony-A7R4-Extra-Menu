@@ -26,6 +26,7 @@
 #include "a7r4_focus_bracket.h"
 #include "a7r4_persist.h"
 #include "a7r4_wifi_share.h"
+#include "a7r4_tiny_ai.h"
 
 #define A7R4_LOG_PATH "/tmp_bt/a7r4_addon.log"
 #define A7R4_GATE_OFF "/tmp_bt/addon_off"
@@ -433,8 +434,10 @@ static void *a7r4_worker(void *arg)
                 a7r3_shutter_sfx_preview();
                 a7r3_log_str("A7R4_SFX_PREVIEW_SENT\n");
             }
-            /* LUT + Full 5-page auto-persistence restore (/log/a7r4_cfg.bin) */
+            /* LUT + Tiny AI + Full settings auto-persistence restore (/log/a7r4_cfg.bin) */
             a7r4_wifi_share_init();
+            rc = a7r4_ai_install();
+            a7r3_log_hex("A7R4_AI_RC=", (unsigned long)rc);
 #ifdef A7R4_DIAG_NO_LUT
             (void)krc; (void)lrc;
             a7r3_log_str("A7R4_DIAG_NO_LUT=1\n");
@@ -597,6 +600,7 @@ static void *a7r4_worker(void *arg)
         if (a7r3_file_exists(A7R4_GATE_QUIT)) {
             a7r3_native_tab7_remove();
             a7r4_wifi_share_shutdown();
+            a7r4_ai_remove();
             a7r3_frame_mask_remove();
             a7r3_gesture_remove();
             a7r3_menu_touch_remove();

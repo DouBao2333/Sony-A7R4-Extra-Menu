@@ -1,6 +1,6 @@
 [简体中文](README.md) | **English**
 
-# Sony A7R4 Extra Menu Enhanced · V3.1.3 (5GHz QR Gallery + 38 Calibrated Brand Film LUTs + Auto-Persistence)
+# Sony A7R4 Extra Menu Enhanced · V3.2.2 (On-Camera INT8 AI Tracking + 5GHz QR Gallery + 38 Calibrated Film LUTs)
 
 An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware 1.20)**, built on [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) and [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE).
 
@@ -8,7 +8,18 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 
 ---
 
-## What's New in V3.1.3 (Latest)
+## What's New in V3.2.2 (Latest)
+
+- **New Page 7: On-Camera Pure-RAM INT8 AI Detection & Real-Time Tracking** ([`a7r4_tiny_ai.c`](addon/src/modules/a7r4_tiny_ai.c), ported & optimized from [BlackMaple1203/A7R4-Enhanced](https://github.com/BlackMaple1203/A7R4-Enhanced)):
+  - **Zero Kernel Module, Pure RAM**: Reads Sony ISP live-view pyramid buffers directly from `/proc/udm/dmm_units` (hardware `L1 320×213` for full-frame + `L0 640×426` for SAHI 2×/2.5× crops), runs 3-core parallel INT8 inference with live OSD reticle & automatic Sony Real-Time Tracking (`doTrackingOn`), coexisting cleanly with the Page 6 QR card.
+  - **Cortex-A5 Speed Optimizations**: 32-bit word-aligned uncached reads with adjacent-pixel reuse, hardware `L1` full-frame capture, pipelined ARMv7-A `sxtb16`/`smlad` `PW1x1` microkernel compiled with **`-mcpu=cortex_a5 -O3`**, zero-syscall intra-frame thread barrier, fast background softmax pruning, and 2px OSD reticle deadzone.
+  - **Public `Fsys_*` SD Model Scanner & Persistence v3**: Scans `/AI_MODELS/*.a7ai` reliably across FAT32/exFAT dual slots (filtering macOS `._*` files) and persists AI settings in `/log/a7r4_cfg.bin` (backward-compatible with v2).
+- **Bird Recall & Speed Calibration Pack** ([`tools/tune_bird_models.py`](tools/tune_bird_models.py) · [`sd_pack/AI_MODELS/`](sd_pack/AI_MODELS/)):
+  - Recalibrated suppressed bird-class biases (`03_sky_air_bird` +1.05, `04_bcp_univ_v3` +0.75, `05_wildlife_pets` +0.85) and added two fast bird models: **`09_bird_eco80_fast.a7ai`** (`80×56`, `4.56M MACs`, **4.3× faster** than `03`) and **`08_bird_fast_v2.a7ai`** (`96×64`, `6.67M MACs`, **3× faster** than `03`). Ships 10 SD `.a7ai` models total + built-in aircraft model.
+
+---
+
+## V3.1.3 Sony ISP-Native Color-Calibrated Film LUTs
 
 - **Sony ISP-Native Color-Calibrated Film LUTs — Zero Color Cast** ([`tools/build_film_pack.py`](tools/build_film_pack.py)):
   - Fixed the V3.1.2 purple/orange color casts and dull ~82% white point caused by unconstrained 3×3 fitting to darkroom-print `.cube` files. Rebuilt all film looks with Sony ISP-native relative 3×3 linear matrices + 96-pt gamma curves backed by automated colorimetric guardrails (`|tint| <= 0.052`, crisp highlights `g[79] >= 975`, clean shadows `g[15] >= 210`).
@@ -50,10 +61,10 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 
 ---
 
-## Core Features (V2.0 + V3.1.3)
+## Core Features (V2.0 + V3.2.2)
 
-- **Full 5-Page Settings Auto-Persistence** ([`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)): Persists all 22 settings with magic header + FNV-1a checksum to isolated `/log/a7r4_cfg.bin` (survives battery swaps, reboots, and SD formatting).
-- **Rootless Native Android USB-OTG Injector V3.1.3** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.1.3 `.so` and 38 color-calibrated film simulation LUTs.
+- **Full Settings Auto-Persistence (v3)** ([`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)): Persists Pages 1–5 + Page 7 AI settings with magic header + FNV-1a checksum to isolated `/log/a7r4_cfg.bin` (backward-compatible with v2; survives battery swaps, reboots, and SD formatting).
+- **Rootless Native Android USB-OTG Injector V3.2.2** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.2.2 `.so` and 38 color-calibrated film simulation LUTs.
 - **Windows Compatibility Fixes**: Auto-loads `libusb-package` DLL, handles `CreateFile` permission errors, and fixes multi-MB `PID 0x0336` USB ZLP framing.
 - **Full Companion Toolchain** ([`tools/`](tools/) & [`sd_pack/`](sd_pack/)): Read-only NVRAM & `/dev/nflasha*` flash backup scripts, S-Log3 `.cube` → `.zplook` direct-out converter, 16-look film LUT generator, and 8 synthesized mechanical shutter WAVs.
 
@@ -66,9 +77,9 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 - Camera USB mode: `MENU → Setup → USB Connection → Mass Storage`, battery ≥ 40%.
 
 ### Option A: Rootless Android Injection (Recommended)
-1. Download **`A7R4-Injector-V3.1.3.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
-2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.1.3**, tap **Inject**, approve the USB prompts, and unplug once finished.
-3. Open `MENU` → Tab 7 (**Extra Menu**) → **Page 6** to launch **5GHz QR Wi-Fi Photo Gallery**.
+1. Download **`A7R4-Injector-V3.2.2.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
+2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.2.2**, tap **Inject**, approve the USB prompts, and unplug once finished.
+3. Open `MENU` → Tab 7 (**Extra Menu**) → **Page 6** (5GHz QR Wi-Fi Gallery) or **Page 7** (INT8 AI Detection & Tracking; copy `sd_pack/AI_MODELS/` to SD root `/AI_MODELS/`).
 
 ### Option B: Windows One-Click Injection
 1. Install Python 3.10+ dependencies: `python -m pip install -r requirements.txt`
@@ -87,4 +98,4 @@ python tools/build_v3_addon.py
 ## Disclaimer & Credits
 
 - For research and educational purposes only; not affiliated with Sony Corporation. Use at your own risk and only on **ILCE-7RM4 FW 1.20**.
-- Built upon [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon), [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) (MIT), inspired by [nolan2628/ZVE10-Plugin](https://github.com/nolan2628/ZVE10-Plugin), and the Sony Alpha open-source community.
+- Built upon [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon), [BlackMaple1203/A7R4-Enhanced](https://github.com/BlackMaple1203/A7R4-Enhanced) (on-camera INT8 AI detection/tracking & `.a7ai` models), [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) (MIT), inspired by [nolan2628/ZVE10-Plugin](https://github.com/nolan2628/ZVE10-Plugin), and the Sony Alpha open-source community.

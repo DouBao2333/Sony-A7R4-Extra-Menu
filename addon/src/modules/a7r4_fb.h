@@ -46,4 +46,8 @@ void a7r4_fb_rect_overlay_show(unsigned x, unsigned y, unsigned w, unsigned h,
 void a7r4_fb_rect_overlay_hide(void);
 int  a7r4_fb_rect_overlay_is_active(void);
 
+/* Live-view AI detection reticle overlay (independent of playback AF reticle). */
+void a7r4_fb_ai_box_show(int cx, int cy, int hw, int hh, int cls, int conf_pct, int locked);
+void a7r4_fb_ai_box_hide(void);
+
 #endif /* A7R4_FB_H_INC */
