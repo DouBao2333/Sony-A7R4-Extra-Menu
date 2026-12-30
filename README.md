@@ -1,6 +1,6 @@
 **简体中文** | [English](README_EN.md)
 
-# Sony A7R4 拓展菜单增强版 · V3.1（5GHz 扫码无线快传相册 + 全设置自动记忆 + Android 免 Root 注入）
+# Sony A7R4 拓展菜单增强版 · V3.1.2（5GHz 扫码快传 + 36 款真实胶片分品牌包 + 自动记忆）
 
 基于 [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) 与 [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 打造的 **Sony A7R4（`ILCE-7RM4`，固件 FW 1.20）** 纯 RAM 扩展菜单增强套件。
 
@@ -8,7 +8,19 @@
 
 ---
 
-## V3.1 稳定性与实机体验全面升级（最新）
+## V3.1.2 重磅修复与真实胶片包升级（最新）
+
+- **彻底修复拓展菜单刷新 SD 卡 LUT 经常失败的老 Bug**（[`a7r4_lut.c`](addon/src/modules/a7r4_lut.c) · [`a7r3_native_tab7.c`](addon/src/modules/a7r3_native_tab7.c)）：
+  - SD 卡扫描与读取首选经过实机验证的 `libInfraFsys.so` 公共 `Fsys_*` API（正斜杠路径，原生通吃 **FAT32 / exFAT** 及双卡槽 `B:` 卡槽 1 / `A:` 卡槽 2），循环读满直到 EOF，杜绝短读截断与 CRC 校验失败；同步修复旧兜底分支大小写循环路径拼接错误并过滤 macOS `._*` 隐藏文件。
+  - **点开第 3 页「选择 LUT 包」自动静默重扫 SD 卡**（~10ms，不打断当前 LUT 效果）；点击「刷新SD卡 LUT 列表」明确提示卡包数与 LUT 数量（如 `刷新成功！3 个卡包 / 15 个 LUT`）并优先保持原选中包。
+- **36 款带真实胶片型号名称的开源 LUT（按品牌拆分为 3 个 `.zplook` 包）**：
+  - [`Fujifilm_Pack.zplook`](sd_pack/LUT/Fujifilm_Pack.zplook)（15 款富士：NC / CC / NN / Eterna / Pro 400H / C200 / Superia 400·800·1600 / Provia 100F / Velvia 50·100 / Astia 100F / FP-100c / Acros 100）
+  - [`Kodak_Pack.zplook`](sd_pack/LUT/Kodak_Pack.zplook)（13 款柯达：Portra 160·400·800 / Gold 200 / UltraMax 400 / Ektar 100 / Ektachrome E100 / Kodachrome 64·200 / Vision3 250D·500T / Tri-X 400 / T-Max 400）
+  - [`Classic_Films_Pack.zplook`](sd_pack/LUT/Classic_Films_Pack.zplook)（8 款经典名卷：CineStill 800T / Ricoh Positive / Agfa Vista 200 / Agfa Precisa 100 / Polaroid 669 / Ilford HP5 Plus 400 / Ilford Delta 400 / Rollei Retro 80S）
+
+---
+
+## V3.1 无线快传稳定性与兼容性升级
 
 - **5GHz ↔ 2.4GHz 无感秒切，彻底解决切频段卡死**：频段互切改为仅重启用户态守护进程的热切换（~1 秒完成，绝不卸载/重载 `bcmdhd` 内核驱动与断电）；引入单 Worker 请求合并状态机与 Framebuffer Overlay 互斥锁，杜绝快速操作竞态与驱动死锁。
 - **5GHz 高速传输大幅加固**：锁定 BCM4339 稳定 20/40MHz 带宽（关闭与原厂 `wpa_supplicant` 冲突的 80MHz 动态跳频与 `txbf`/`roam`）、启用 `dhd_slpauto=0` 与原厂本机区域双高功率 NVRAM、禁用低 ACK 踢下线（`disassoc_low_ack=0`）；HTTP 发送层完整支持 `EINTR`/`EAGAIN` 续传，连接池扩容至 24 路并对大文件流单独限流（3 路），彻底解决 iOS Safari / Android 并发连接堵死首页的问题。
@@ -31,10 +43,10 @@
 
 ---
 
-## 完整特性一览（V2.0 + V3.1）
+## 完整特性一览（V2.0 + V3.1.2）
 
 - **全 5 页相机设置自动记忆**（[`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)）：自动持久化全部 22 项开关与微调参数至隔离日志分区 `/log/a7r4_cfg.bin`（带魔数与 FNV-1a 校验），换电池/重启/格式化 SD 卡不丢失；支持相机内「恢复全部默认设置」或 Android App 一键「清除记忆」。
-- **原生 Android 免 Root 随身注入器 V3.1**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.1 `.so` 与 16 款胶片模拟 LUT 包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 摘要）。
+- **原生 Android 免 Root 随身注入器 V3.1.2**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.1.2 `.so` 与 36 款真实胶片模拟 LUT 兜底包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 摘要）。
 - **Windows 实机兼容修复**：自动加载 `libusb-package`、兼容磁盘权限异常、修复 `PID 0x0336` 大文件 USB ZLP 拆包问题。
 - **全套工具链**（[`tools/`](tools/) & [`sd_pack/`](sd_pack/)）：只读 NVRAM/全分区备份工具（[`backup_camera.py`](tools/backup_camera.py) / [`dump_flash.py`](tools/dump_flash.py)）、S-Log3 `.cube` → 机内直出 `.zplook` 转换器（[`cube_to_zplook.py`](tools/cube_to_zplook.py)）、16 款胶片模拟 LUT 生成器与 8 款物理合成快门 WAV 生成器。
 
@@ -64,8 +76,8 @@
 - 相机设置：`MENU → 设置 → USB 连接` 设为 **大容量存储（Mass Storage）**，电量 ≥ 40%。
 
 ### 方式 A：Android 手机免 Root 随身注入（推荐）
-1. 前往 [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) 下载 **`A7R4-Injector-V3.1.apk`** 并安装到安卓手机（或本地执行 `python android_app/build_apk.py` 自行构建）。
-2. 双头 Type-C 数据线直连手机与相机 → 打开 **A7R4 注入器 V3.1** → 点击 **「一键注入 A7R4 拓展菜单 (V3.1)」** → 授予 USB 权限 → 3–5 秒注入完成。
+1. 前往 [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) 下载 **`A7R4-Injector-V3.1.2.apk`** 并安装到安卓手机（或本地执行 `python android_app/build_apk.py` 自行构建）。
+2. 双头 Type-C 数据线直连手机与相机 → 打开 **A7R4 注入器 V3.1.2** → 点击 **「一键注入 A7R4 拓展菜单 (V3.1.2)」** → 授予 USB 权限 → 3–5 秒注入完成。
 3. 拔线按 `MENU` 翻到最右侧第 7 类 **「拓展菜单」**：
    - 第 1–5 页：自定义快门音、画幅遮罩、实时直出 LUT 与微调、焦点包围（全部自动记忆）；
    - **第 6 页「无线快传相册」**：开启 `开 (5GHz 优先)` → 手机先扫左码连 Wi-Fi、再扫右码打开网页相册极速下原图！

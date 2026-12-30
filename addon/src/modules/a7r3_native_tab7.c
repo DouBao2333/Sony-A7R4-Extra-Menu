@@ -302,7 +302,7 @@ static volatile int g_scan_popup_opening;
 static char g_scan_popup_msg[64];
 static char g_scan_row_msg[32];
 static volatile int g_lut_popup_opening;
-static char g_lut_scan_popup_msg[64];
+static char g_lut_scan_popup_msg[96];
 static char g_lut_scan_row_msg[32];
 
 static volatile unsigned g_mlt_hits;
@@ -1036,19 +1036,31 @@ static void format_scan_strings(int cnt)
 static void format_lut_scan_strings(int cnt)
 {
     unsigned ucnt = (cnt < 0) ? 0u : (unsigned)cnt;
+    unsigned pcnt = (unsigned)a7r4_lut_sd_pack_count();
     unsigned pos;
 
-    pos = append_uint(g_lut_scan_row_msg, 0u, (unsigned)sizeof(g_lut_scan_row_msg), ucnt);
-    append_cstr(g_lut_scan_row_msg, pos, (unsigned)sizeof(g_lut_scan_row_msg), " 个 LUT");
+    if (pcnt > 0u) {
+        pos = append_uint(g_lut_scan_row_msg, 0u, (unsigned)sizeof(g_lut_scan_row_msg), pcnt);
+        pos = append_cstr(g_lut_scan_row_msg, pos, (unsigned)sizeof(g_lut_scan_row_msg), " 包/");
+        pos = append_uint(g_lut_scan_row_msg, pos, (unsigned)sizeof(g_lut_scan_row_msg), ucnt);
+        append_cstr(g_lut_scan_row_msg, pos, (unsigned)sizeof(g_lut_scan_row_msg), " LUT");
+    } else {
+        pos = append_uint(g_lut_scan_row_msg, 0u, (unsigned)sizeof(g_lut_scan_row_msg), ucnt);
+        append_cstr(g_lut_scan_row_msg, pos, (unsigned)sizeof(g_lut_scan_row_msg), " 个 LUT");
+    }
 
     if (cnt > 0) {
-        pos = append_cstr(g_lut_scan_popup_msg, 0u, (unsigned)sizeof(g_lut_scan_popup_msg), "刷新成功！找到 ");
+        pos = append_cstr(g_lut_scan_popup_msg, 0u, (unsigned)sizeof(g_lut_scan_popup_msg), "刷新成功！");
+        if (pcnt > 0u) {
+            pos = append_uint(g_lut_scan_popup_msg, pos, (unsigned)sizeof(g_lut_scan_popup_msg), pcnt);
+            pos = append_cstr(g_lut_scan_popup_msg, pos, (unsigned)sizeof(g_lut_scan_popup_msg), " 个卡包 / ");
+        }
         pos = append_uint(g_lut_scan_popup_msg, pos, (unsigned)sizeof(g_lut_scan_popup_msg), ucnt);
         append_cstr(g_lut_scan_popup_msg, pos, (unsigned)sizeof(g_lut_scan_popup_msg), " 个 LUT");
     } else if (cnt == 0) {
         append_cstr(g_lut_scan_popup_msg, 0u, (unsigned)sizeof(g_lut_scan_popup_msg), "刷新成功（未找到 LUT 包）");
     } else {
-        append_cstr(g_lut_scan_popup_msg, 0u, (unsigned)sizeof(g_lut_scan_popup_msg), "内核模块未加载");
+        append_cstr(g_lut_scan_popup_msg, 0u, (unsigned)sizeof(g_lut_scan_popup_msg), "请先开启第4页 LUT 模块");
     }
 }
 
@@ -1304,6 +1316,10 @@ static int tab7_popup_open_hook(void *popup, void *open_info, void *node)
     if (node == &g_p2_nodes[0] && a7r3_shutter_sfx_sd_count() == 0) {
         int cnt = a7r3_shutter_sfx_rescan_sd_sync();
         format_scan_strings(cnt);
+    }
+    if (node == &g_p3_nodes[4]) {
+        (void)a7r4_lut_rescan_packs_only();
+        format_lut_scan_strings(a7r4_lut_count() - 1);
     }
     if (node == &g_p3_nodes[5]) {
         int cnt = a7r4_lut_rescan_sd_sync();

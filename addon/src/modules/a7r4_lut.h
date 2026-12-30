@@ -53,6 +53,7 @@ int  a7r4_lut_get_shadows(void);      /* 0..6 -> -6,-4,-2,0,+2,+4,+6 */
 void a7r4_lut_set_shadows(int idx);
 
 int  a7r4_lut_pack_count(void);
+int  a7r4_lut_sd_pack_count(void);
 const char *a7r4_lut_pack_name(int idx);
 int  a7r4_lut_pack_selected(void);
 int  a7r4_lut_pack_select(int idx);
@@ -60,5 +61,6 @@ int  a7r4_lut_pack_select(int idx);
 /* Synchronously scan SD /LUT & /ZVC (plus /tmp_bt/a7r4_looks.* fallback).
  * Returns number of loaded looks (>= 0), or -1 if a7r4_fl4.ko is not loaded. */
 int  a7r4_lut_rescan_sd_sync(void);
+int  a7r4_lut_rescan_packs_only(void);
 
 #endif /* A7R4_LUT_H */

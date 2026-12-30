@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.a7r4.injector"
-    android:versionCode="31"
-    android:versionName="3.1">
+    android:versionCode="312"
+    android:versionName="3.1.2">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-feature android:name="android.hardware.usb.host" android:required="true" />
 
     <application
-        android:label="A7R4 注入器 V3.1"
+        android:label="A7R4 注入器 V3.1.2"
         android:icon="@drawable/ic_launcher"
         android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar">

@@ -60,6 +60,15 @@ typedef void    *(*lut_tntfs_fopen_fn)(const char *path, const char *mode);
 typedef int      (*lut_tntfs_fread_fn)(void *fp, void *buf, int len);
 typedef int      (*lut_tntfs_fclose_fn)(void *fp);
 
+extern void *dlsym(void *handle, const char *symbol);
+
+typedef uint32_t (*lut_pub_fs_mounts_fn)(void);
+typedef int      (*lut_pub_fs_first_fn)(const char *pattern, uint32_t attr_mask, void *find_info);
+typedef int      (*lut_pub_fs_next_fn)(void *find_info);
+typedef int      (*lut_pub_fs_open_fn)(const char *path, int *out_fh, uint32_t mode);
+typedef int      (*lut_pub_fs_read_fn)(int fh, void *buf, uint32_t size);
+typedef int      (*lut_pub_fs_close_fn)(int fh);
+
 struct lut_pack_desc {
     char label[32];
     char path[80];
@@ -67,6 +76,7 @@ struct lut_pack_desc {
     uint8_t is_tmp;
     uint8_t is_tntfs;
     uint8_t is_zplook;
+    uint8_t is_fsys;
 };
 
 struct decoded_look_raw {
@@ -126,6 +136,23 @@ static lut_tntfs_closedir_fn    g_tntfs_closedir;
 static lut_tntfs_fopen_fn       g_tntfs_fopen;
 static lut_tntfs_fread_fn       g_tntfs_fread;
 static lut_tntfs_fclose_fn      g_tntfs_fclose;
+
+static lut_pub_fs_mounts_fn     g_pub_fs_mounts;
+static lut_pub_fs_first_fn      g_pub_fs_first;
+static lut_pub_fs_next_fn       g_pub_fs_next;
+static lut_pub_fs_open_fn       g_pub_fs_open;
+static lut_pub_fs_read_fn       g_pub_fs_read;
+static lut_pub_fs_close_fn      g_pub_fs_close;
+
+static void resolve_pub_fsys(void)
+{
+    if (!g_pub_fs_mounts) g_pub_fs_mounts = (lut_pub_fs_mounts_fn)dlsym(NULL, "Fsys_GetMountDrives");
+    if (!g_pub_fs_first)  g_pub_fs_first  = (lut_pub_fs_first_fn)dlsym(NULL, "Fsys_FindFirst");
+    if (!g_pub_fs_next)   g_pub_fs_next   = (lut_pub_fs_next_fn)dlsym(NULL, "Fsys_FindNext");
+    if (!g_pub_fs_open)   g_pub_fs_open   = (lut_pub_fs_open_fn)dlsym(NULL, "Fsys_Open");
+    if (!g_pub_fs_read)   g_pub_fs_read   = (lut_pub_fs_read_fn)dlsym(NULL, "Fsys_Read");
+    if (!g_pub_fs_close)  g_pub_fs_close  = (lut_pub_fs_close_fn)dlsym(NULL, "Fsys_Close");
+}
 
 static void mem_copy_u8(void *dst, const void *src, unsigned n)
 {
@@ -998,8 +1025,9 @@ static int is_supported_ext(const char *fname, uint8_t *out_is_zpl, uint32_t *ou
     return 0;
 }
 
-static void add_pack_candidate(const char *label, const char *path,
-                               char pf_drive, uint8_t is_tmp, uint8_t is_tntfs, uint8_t is_zpl)
+static void add_pack_candidate_ex(const char *label, const char *path,
+                                  char pf_drive, uint8_t is_tmp, uint8_t is_tntfs,
+                                  uint8_t is_zpl, uint8_t is_fsys)
 {
     int i;
     if (g_pack_count >= A7R4_LUT_MAX_PACKS)
@@ -1021,7 +1049,117 @@ static void add_pack_candidate(const char *label, const char *path,
     g_packs[g_pack_count].is_tmp = is_tmp;
     g_packs[g_pack_count].is_tntfs = is_tntfs;
     g_packs[g_pack_count].is_zplook = is_zpl;
+    g_packs[g_pack_count].is_fsys = is_fsys;
     g_pack_count++;
+}
+
+static void add_pack_candidate(const char *label, const char *path,
+                               char pf_drive, uint8_t is_tmp, uint8_t is_tntfs, uint8_t is_zpl)
+{
+    add_pack_candidate_ex(label, path, pf_drive, is_tmp, is_tntfs, is_zpl, 0u);
+}
+
+static int str_cmp_ci(const char *a, const char *b)
+{
+    unsigned i = 0u;
+    while (a[i] && b[i]) {
+        char ca = ascii_lo(a[i]);
+        char cb = ascii_lo(b[i]);
+        if (ca != cb)
+            return (ca < cb) ? -1 : 1;
+        i++;
+    }
+    if (a[i] == b[i]) return 0;
+    return a[i] ? 1 : -1;
+}
+
+static void sort_sd_packs(void)
+{
+    int i, j;
+    for (i = 0; i < g_pack_count; i++) {
+        if (g_packs[i].is_tmp) continue;
+        for (j = i + 1; j < g_pack_count; j++) {
+            if (g_packs[j].is_tmp) continue;
+            if (str_cmp_ci(g_packs[j].label, g_packs[i].label) < 0) {
+                struct lut_pack_desc tmp = g_packs[i];
+                g_packs[i] = g_packs[j];
+                g_packs[j] = tmp;
+            }
+        }
+    }
+}
+
+/* Primary SD scanner using verified public libInfraFsys.so Fsys_* exports.
+ * Works identically on FAT32 and exFAT across both Slot 1 (B:) and Slot 2 (A:). */
+static void scan_sd_dir_fsys(char drive, const char *subdir)
+{
+    static const char *const globs[2] = { "*.*", "*" };
+    int sub_case, gi;
+    char pat[48], fpath[80];
+
+    resolve_pub_fsys();
+    if (!g_pub_fs_first || !g_pub_fs_next)
+        return;
+
+    for (sub_case = 0; sub_case < 2 && g_pack_count < A7R4_LUT_MAX_PACKS; sub_case++) {
+        int matched = 0;
+        for (gi = 0; gi < 2 && g_pack_count < A7R4_LUT_MAX_PACKS; gi++) {
+            unsigned p = 0u, i = 0u;
+            int rc;
+            pat[p++] = drive;
+            pat[p++] = ':';
+            pat[p++] = '/';
+            while (subdir[i] && p + 8u < (unsigned)sizeof(pat)) {
+                char ch = subdir[i++];
+                if (sub_case && ch >= 'A' && ch <= 'Z')
+                    ch = (char)(ch + 32);
+                pat[p++] = ch;
+            }
+            pat[p++] = '/';
+            i = 0u;
+            while (globs[gi][i] && p + 1u < (unsigned)sizeof(pat))
+                pat[p++] = globs[gi][i++];
+            pat[p] = '\0';
+
+            mem_zero_u8(g_find_info, (unsigned)sizeof(g_find_info));
+            rc = g_pub_fs_first(pat, 0x80u, g_find_info);
+            if (rc != 0)
+                continue;
+            do {
+                const char *fname = NULL;
+                uint8_t fat_attr = g_find_info[38u];
+                uint64_t fsz = 0u;
+                uint8_t is_zpl = 0u;
+                uint32_t min_sz = 0u, max_sz = 0u;
+
+                mem_copy_u8(&fname, g_find_info, (unsigned)sizeof(fname));
+                mem_copy_u8(&fsz, g_find_info + 8u, 8u);
+                if (fname && a7r3_pm_readable(fname, 1u) &&
+                    !(fat_attr & 0x18u) && fname[0] != '\0' && fname[0] != '.' &&
+                    is_supported_ext(fname, &is_zpl, &min_sz, &max_sz) &&
+                    fsz >= (uint64_t)min_sz && fsz <= (uint64_t)max_sz) {
+                    unsigned k = 0u, si = 0u;
+                    fpath[k++] = drive;
+                    fpath[k++] = ':';
+                    fpath[k++] = '/';
+                    while (subdir[si] && k + 4u < (unsigned)sizeof(fpath)) {
+                        char ch = subdir[si++];
+                        if (sub_case && ch >= 'A' && ch <= 'Z')
+                            ch = (char)(ch + 32);
+                        fpath[k++] = ch;
+                    }
+                    fpath[k++] = '/';
+                    str_copy_cap(fpath + k, fname, (unsigned)sizeof(fpath) - k);
+                    add_pack_candidate_ex(fname, fpath, drive, 0u, 0u, is_zpl, 1u);
+                    matched++;
+                }
+            } while (g_pack_count < A7R4_LUT_MAX_PACKS && g_pub_fs_next(g_find_info) == 0);
+            if (matched > 0)
+                break;
+        }
+        if (matched > 0)
+            break;
+    }
 }
 
 static void scan_sd_dir_packs(char drive, const char *subdir)
@@ -1069,8 +1207,9 @@ static void scan_sd_dir_packs(char drive, const char *subdir)
 
         for (ti = 0; ti < ntrials && g_pack_count < A7R4_LUT_MAX_PACKS; ti++) {
             char pf_used = trial[ti];
-            int p = 0, matched = 0, nent = 0, sub_case = 0;
+            int matched = 0, nent = 0, sub_case = 0;
             for (sub_case = 0; sub_case < 2 && g_pack_count < A7R4_LUT_MAX_PACKS; sub_case++) {
+            int p = 0;
             const char *sd = sub_case ? NULL : subdir;
             pat[p++] = pf_used;
             pat[p++] = ':';
@@ -1235,15 +1374,44 @@ static void scan_sd_dir_packs(char drive, const char *subdir)
 static void scan_all_packs(void)
 {
     static const char *const dirs[2] = { "LUT", "ZVC" };
+    unsigned drives = 0u;
+    int d_idx;
     g_pack_count = 0;
     a7r3_log_str("LUTDBG_SCAN_BEGIN\n");
 
-    if (g_fsys_mount_drives) {
-        unsigned drives = g_fsys_mount_drives();
-        int d_idx;
-        a7r3_log_hex("SDK_LUT_DRIVES=", (unsigned long)drives);
-        if (drives == 0u)
-            drives = 0x7u;
+    resolve_pub_fsys();
+    if (g_pub_fs_mounts)
+        drives = g_pub_fs_mounts();
+    else if (g_fsys_mount_drives)
+        drives = g_fsys_mount_drives();
+    a7r3_log_hex("SDK_LUT_DRIVES=", (unsigned long)drives);
+    /* Always probe Slot 1 (B:) and Slot 2 (A:) even if mount bitmap is transiently 0 */
+    if (drives == 0u)
+        drives = 0x3u;
+
+    /* 1. Primary path: public libInfraFsys.so Fsys_* (Slot 1 B: first, then A:, then others) */
+    if (g_pub_fs_first && g_pub_fs_next) {
+        static const int prio[2] = { 1, 0 }; /* B: (Slot 1), A: (Slot 2) */
+        int pi;
+        for (pi = 0; pi < 2 && g_pack_count < A7R4_LUT_MAX_PACKS; pi++) {
+            int idx = prio[pi];
+            unsigned dir_i;
+            if (!(drives & (1u << (unsigned)idx)))
+                continue;
+            for (dir_i = 0u; dir_i < 2u && g_pack_count < A7R4_LUT_MAX_PACKS; dir_i++)
+                scan_sd_dir_fsys((char)('A' + idx), dirs[dir_i]);
+        }
+        for (d_idx = 2; d_idx < 26 && g_pack_count < A7R4_LUT_MAX_PACKS; d_idx++) {
+            unsigned dir_i;
+            if (!(drives & (1u << (unsigned)d_idx)))
+                continue;
+            for (dir_i = 0u; dir_i < 2u && g_pack_count < A7R4_LUT_MAX_PACKS; dir_i++)
+                scan_sd_dir_fsys((char)('A' + d_idx), dirs[dir_i]);
+        }
+    }
+
+    /* 2. Fallback path: legacy private prfile/tntfs scan only if public Fsys_* found nothing */
+    if (g_pack_count == 0 && g_fsys_mount_drives) {
         for (d_idx = 0; d_idx < 26 && g_pack_count < A7R4_LUT_MAX_PACKS; d_idx++) {
             unsigned dir_i;
             if (!(drives & (1u << (unsigned)d_idx)))
@@ -1253,6 +1421,7 @@ static void scan_all_packs(void)
         }
     }
 
+    sort_sd_packs();
     a7r3_log_str("LUTDBG_SCAN_DIRS_DONE\n");
     if (g_kmod_abi != 1 && a7r3_file_exists(RAM_LOOK_ZPLOOK_PATH))
         add_pack_candidate("内置默认 (.zplook)", RAM_LOOK_ZPLOOK_PATH, 0, 1u, 0u, 1u);
@@ -1278,6 +1447,28 @@ static int read_pack_to_buf(const struct lut_pack_desc *pk, unsigned *out_len)
         a7r3_close(fd);
         *out_len = total;
         return (total >= ZVL_HEADER + 4u) ? 0 : -1;
+    }
+
+    if (pk->is_fsys) {
+        int fh = -1;
+        resolve_pub_fsys();
+        if (g_pub_fs_open && g_pub_fs_read && g_pub_fs_close &&
+            g_pub_fs_open(pk->path, &fh, 0u) == 0 && fh >= 0) {
+            while (total < BUNDLE_BUF_CAP) {
+                uint32_t want = BUNDLE_BUF_CAP - total;
+                int got;
+                if (want > 65536u) want = 65536u;
+                got = g_pub_fs_read(fh, g_bundle_buf + total, want);
+                if (got <= 0)
+                    break;
+                total += (uint32_t)got;
+            }
+            (void)g_pub_fs_close(fh);
+            *out_len = total;
+            return (total >= ZVL_HEADER + 4u) ? 0 : -1;
+        }
+        *out_len = 0u;
+        return -1;
     }
 
     {
@@ -1372,15 +1563,30 @@ static int activate_pack_index(int pack_idx)
 
 static int try_load_bundle_internal(int prefer_sd)
 {
+    char prev_path[80];
     int i, cnt;
     if (!g_kmod_ready)
         return -1;
+
+    prev_path[0] = '\0';
+    if (g_pack_selected >= 0 && g_pack_selected < g_pack_count && !g_packs[g_pack_selected].is_tmp)
+        str_copy_cap(prev_path, g_packs[g_pack_selected].path, (unsigned)sizeof(prev_path));
 
     scan_all_packs();
     a7r3_log_hex("SDK_LUT_PACKS=", (unsigned long)(unsigned)g_pack_count);
     a7r3_log_str("LUTDBG_TRY_ACT\n");
     if (g_pack_count <= 0)
         return 0;
+
+    if (prefer_sd && prev_path[0]) {
+        for (i = 0; i < g_pack_count; i++) {
+            if (!g_packs[i].is_tmp && str_cmp_ci(g_packs[i].path, prev_path) == 0) {
+                cnt = activate_pack_index(i);
+                if (cnt > 0)
+                    return cnt;
+            }
+        }
+    }
 
     if (!prefer_sd) {
         for (i = 0; i < g_pack_count; i++) {
@@ -1707,6 +1913,16 @@ void a7r4_lut_set_shadows(int idx)
 
 int a7r4_lut_pack_count(void) { return g_pack_count; }
 
+int a7r4_lut_sd_pack_count(void)
+{
+    int i, n = 0;
+    for (i = 0; i < g_pack_count; i++) {
+        if (!g_packs[i].is_tmp)
+            n++;
+    }
+    return n;
+}
+
 const char *a7r4_lut_pack_name(int idx)
 {
     if (idx < 0 || idx >= g_pack_count)
@@ -1735,4 +1951,30 @@ int a7r4_lut_rescan_sd_sync(void)
     if (!a7r4_lut_is_ready())
         return -1;
     return try_load_bundle_internal(1);
+}
+
+int a7r4_lut_rescan_packs_only(void)
+{
+    char prev_path[80];
+    int i;
+    if (!a7r4_lut_is_ready())
+        return -1;
+    prev_path[0] = '\0';
+    if (g_pack_selected >= 0 && g_pack_selected < g_pack_count)
+        str_copy_cap(prev_path, g_packs[g_pack_selected].path, (unsigned)sizeof(prev_path));
+    scan_all_packs();
+    if (prev_path[0]) {
+        int found = -1;
+        for (i = 0; i < g_pack_count; i++) {
+            if (str_cmp_ci(g_packs[i].path, prev_path) == 0) {
+                found = i;
+                break;
+            }
+        }
+        if (found >= 0)
+            g_pack_selected = found;
+        else if (g_pack_selected >= g_pack_count)
+            g_pack_selected = (g_pack_count > 0) ? 0 : -1;
+    }
+    return g_pack_count;
 }
