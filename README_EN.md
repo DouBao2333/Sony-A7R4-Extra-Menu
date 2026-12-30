@@ -1,6 +1,6 @@
 [简体中文](README.md) | **English**
 
-# Sony A7R4 Extra Menu Enhanced · V3.1.2 (5GHz QR Gallery + 36 Brand-Sorted Film LUTs + Auto-Persistence)
+# Sony A7R4 Extra Menu Enhanced · V3.1.3 (5GHz QR Gallery + 38 Calibrated Brand Film LUTs + Auto-Persistence)
 
 An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware 1.20)**, built on [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) and [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE).
 
@@ -8,15 +8,22 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 
 ---
 
-## What's New in V3.1.2 (Latest)
+## What's New in V3.1.3 (Latest)
+
+- **Sony ISP-Native Color-Calibrated Film LUTs — Zero Color Cast** ([`tools/build_film_pack.py`](tools/build_film_pack.py)):
+  - Fixed the V3.1.2 purple/orange color casts and dull ~82% white point caused by unconstrained 3×3 fitting to darkroom-print `.cube` files. Rebuilt all film looks with Sony ISP-native relative 3×3 linear matrices + 96-pt gamma curves backed by automated colorimetric guardrails (`|tint| <= 0.052`, crisp highlights `g[79] >= 975`, clean shadows `g[15] >= 210`).
+- **38 Calibrated Film Simulation LUTs Split into 3 Brand Packs** (`sd_pack/LUT/`):
+  - [`Fujifilm_Pack.zplook`](sd_pack/LUT/Fujifilm_Pack.zplook) (15 looks: Classic Neg, Classic Chrome, Nostalgic Neg, Eterna, Pro 400H, C200, Superia 400/800/1600, Provia 100F, Velvia 50/100, Astia 100F, FP-100c, Acros 100)
+  - [`Kodak_Pack.zplook`](sd_pack/LUT/Kodak_Pack.zplook) (13 looks: Portra 160/400/800, Gold 200, UltraMax 400, Ektar 100, Ektachrome E100, Kodachrome 64/200, Vision3 250D/500T, Tri-X 400, T-Max 400)
+  - [`Classic_Films_Pack.zplook`](sd_pack/LUT/Classic_Films_Pack.zplook) (10 looks: CineStill 800T, Ricoh Positive, Leica Natural, Cine Teal-Orange, Agfa Vista 200, Agfa Precisa 100, Polaroid 669, Ilford HP5 Plus 400, Ilford Delta 400, Rollei Retro 80S)
+
+---
+
+## V3.1.2 SD Card LUT Refresh Reliability
 
 - **Rock-Solid SD Card LUT Refresh & Auto-Rescan** ([`a7r4_lut.c`](addon/src/modules/a7r4_lut.c) · [`a7r3_native_tab7.c`](addon/src/modules/a7r3_native_tab7.c)):
   - Switched primary SD LUT scanning and reading to verified public `libInfraFsys.so` `Fsys_*` APIs (works seamlessly on both **FAT32 & exFAT** across Slot 1 `B:` and Slot 2 `A:`), reading packs in a full loop until EOF, ignoring macOS `._*` files, and fixing the legacy path-index bug.
   - Opening **Select LUT Pack** on Page 3 now silently refreshes the SD pack list (~10ms without interrupting the active LUT), and manual rescan displays both discovered pack count and look count.
-- **36 Named Real-Film LUTs Split into 3 Brand Packs** (`sd_pack/LUT/`):
-  - [`Fujifilm_Pack.zplook`](sd_pack/LUT/Fujifilm_Pack.zplook) (15 looks: Classic Neg, Classic Chrome, Nostalgic Neg, Eterna, Pro 400H, C200, Superia 400/800/1600, Provia 100F, Velvia 50/100, Astia 100F, FP-100c, Acros 100)
-  - [`Kodak_Pack.zplook`](sd_pack/LUT/Kodak_Pack.zplook) (13 looks: Portra 160/400/800, Gold 200, UltraMax 400, Ektar 100, Ektachrome E100, Kodachrome 64/200, Vision3 250D/500T, Tri-X 400, T-Max 400)
-  - [`Classic_Films_Pack.zplook`](sd_pack/LUT/Classic_Films_Pack.zplook) (8 looks: CineStill 800T, Ricoh Positive, Agfa Vista 200, Agfa Precisa 100, Polaroid 669, Ilford HP5 Plus 400, Ilford Delta 400, Rollei Retro 80S)
 
 ---
 
@@ -43,10 +50,10 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 
 ---
 
-## Core Features (V2.0 + V3.1.2)
+## Core Features (V2.0 + V3.1.3)
 
 - **Full 5-Page Settings Auto-Persistence** ([`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)): Persists all 22 settings with magic header + FNV-1a checksum to isolated `/log/a7r4_cfg.bin` (survives battery swaps, reboots, and SD formatting).
-- **Rootless Native Android USB-OTG Injector V3.1.2** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.1.2 `.so` and 36 real-film simulation LUTs.
+- **Rootless Native Android USB-OTG Injector V3.1.3** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.1.3 `.so` and 38 color-calibrated film simulation LUTs.
 - **Windows Compatibility Fixes**: Auto-loads `libusb-package` DLL, handles `CreateFile` permission errors, and fixes multi-MB `PID 0x0336` USB ZLP framing.
 - **Full Companion Toolchain** ([`tools/`](tools/) & [`sd_pack/`](sd_pack/)): Read-only NVRAM & `/dev/nflasha*` flash backup scripts, S-Log3 `.cube` → `.zplook` direct-out converter, 16-look film LUT generator, and 8 synthesized mechanical shutter WAVs.
 
@@ -59,8 +66,8 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 - Camera USB mode: `MENU → Setup → USB Connection → Mass Storage`, battery ≥ 40%.
 
 ### Option A: Rootless Android Injection (Recommended)
-1. Download **`A7R4-Injector-V3.1.2.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
-2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.1.2**, tap **Inject**, approve the USB prompts, and unplug once finished.
+1. Download **`A7R4-Injector-V3.1.3.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
+2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.1.3**, tap **Inject**, approve the USB prompts, and unplug once finished.
 3. Open `MENU` → Tab 7 (**Extra Menu**) → **Page 6** to launch **5GHz QR Wi-Fi Photo Gallery**.
 
 ### Option B: Windows One-Click Injection
