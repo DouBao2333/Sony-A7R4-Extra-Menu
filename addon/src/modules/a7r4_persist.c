@@ -9,11 +9,14 @@
 #include "a7r4_lut.h"
 #include "a7r4_focus_bracket.h"
 #include "a7r4_tiny_ai.h"
+#include "a7r4_double_exp.h"
+#include "a7r4_bulb.h"
 
 #define A7R4_CFG_PATH    "/log/a7r4_cfg.bin"
 #define A7R4_CFG_MAGIC   0x32474352u /* 'RCG2' */
 #define A7R4_CFG_VER_V2  2u
-#define A7R4_CFG_VERSION 3u
+#define A7R4_CFG_VER_V3  3u
+#define A7R4_CFG_VERSION 4u
 
 struct a7r4_persist_cfg_v2 {
     uint32_t magic;
@@ -40,6 +43,39 @@ struct a7r4_persist_cfg_v2 {
     int32_t fbr_cnt;
     int32_t fbr_step;
     int32_t fbr_dir;
+    uint32_t checksum;
+};
+
+struct a7r4_persist_cfg_v3 {
+    uint32_t magic;
+    uint32_t version;
+    int32_t ev_shield;
+    int32_t dual_hud;
+    int32_t pb_focus;
+    int32_t menu_touch;
+    int32_t sfx_mode;
+    int32_t sfx_vol;
+    int32_t sfx_sel;
+    int32_t mask_ratio;
+    int32_t mask_style;
+    int32_t lut_en;
+    int32_t lut_pack;
+    int32_t lut_sel;
+    int32_t lut_str;
+    int32_t lut_con;
+    int32_t lut_sat;
+    int32_t lut_fade;
+    int32_t lut_hl;
+    int32_t lut_sh;
+    int32_t lut_mode;
+    int32_t fbr_cnt;
+    int32_t fbr_step;
+    int32_t fbr_dir;
+    int32_t ai_mode;
+    int32_t ai_cls;
+    int32_t ai_sens;
+    int32_t ai_sahi;
+    int32_t ai_model;
     uint32_t checksum;
 };
 
@@ -78,6 +114,14 @@ struct a7r4_persist_cfg {
     int32_t ai_sens;
     int32_t ai_sahi;
     int32_t ai_model;
+    /* Page 8 (Double Exposure) */
+    int32_t de_mode;
+    int32_t de_count;
+    int32_t de_ghost;
+    /* Page 9 (Timed Bulb + 14-bit Long Exp RAW) */
+    int32_t bulb_opt;
+    int32_t bulb_sec_idx;
+    int32_t b14_en;
     uint32_t checksum;
 };
 
@@ -132,6 +176,12 @@ static void capture_cfg(struct a7r4_persist_cfg *c)
     c->ai_sens    = a7r4_ai_get_sens();
     c->ai_sahi    = a7r4_ai_get_sahi_mode();
     c->ai_model   = a7r4_ai_get_selected_model();
+    c->de_mode    = a7r4_de_get_mode();
+    c->de_count   = a7r4_de_get_count();
+    c->de_ghost   = a7r4_de_get_ghost();
+    c->bulb_opt   = a7r4_bulb_get_opt();
+    c->bulb_sec_idx = a7r4_bulb_get_custom_idx();
+    c->b14_en     = a7r4_b14_get_enabled() ? 1 : 0;
     c->checksum   = fnv1a_cfg(c);
 }
 
@@ -183,6 +233,7 @@ int a7r4_persist_load_and_apply(int fallback_lut_enable)
     long rd;
 
     int has_ai = 0;
+    int has_v4 = 0;
 
     fd = a7r3_open(A7R4_CFG_PATH, A7R3_O_RDONLY, 0);
     if (fd < 0) {
@@ -200,6 +251,17 @@ int a7r4_persist_load_and_apply(int fallback_lut_enable)
 
     if (rd == (long)sizeof(c) && c.magic == A7R4_CFG_MAGIC &&
         c.version == A7R4_CFG_VERSION && fnv1a_cfg(&c) == c.checksum) {
+        has_ai = 1;
+        has_v4 = 1;
+    } else if (rd == (long)sizeof(struct a7r4_persist_cfg_v3)) {
+        const struct a7r4_persist_cfg_v3 *v3 = (const struct a7r4_persist_cfg_v3 *)&c;
+        if (v3->magic != A7R4_CFG_MAGIC || v3->version != A7R4_CFG_VER_V3 ||
+            fnv1a_bytes(v3, (unsigned)sizeof(*v3) - 4u) != v3->checksum) {
+            a7r3_log_str("A7R4_CFG_BAD=1\n");
+            if (fallback_lut_enable)
+                a7r4_lut_set_enabled(1);
+            return 0;
+        }
         has_ai = 1;
     } else if (rd == (long)sizeof(struct a7r4_persist_cfg_v2)) {
         const struct a7r4_persist_cfg_v2 *v2 = (const struct a7r4_persist_cfg_v2 *)&c;
@@ -271,6 +333,17 @@ int a7r4_persist_load_and_apply(int fallback_lut_enable)
         a7r4_ai_set_sahi_mode(c.ai_sahi);
         a7r4_ai_set_target_cls(c.ai_cls);
         a7r4_ai_set_mode(c.ai_mode);
+    }
+
+    /* Restore Page 8 (Double Exposure) & Page 9 (Timed Bulb + 14-bit RAW) */
+    if (has_v4) {
+        a7r4_de_set_mode(c.de_mode);
+        a7r4_de_set_count(c.de_count);
+        a7r4_de_set_ghost(c.de_ghost);
+        a7r4_bulb_set_custom_idx(c.bulb_sec_idx);
+        a7r4_bulb_set_opt(c.bulb_opt);
+        if (c.b14_en)
+            a7r4_b14_set_enabled(1);
     }
 
     a7r3_log_hex("A7R4_CFG_LOADED=",

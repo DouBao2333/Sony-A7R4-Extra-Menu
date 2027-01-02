@@ -82,6 +82,261 @@ static volatile int g_ai_stamp_abort;
 static int g_ai_cur_cx = -1, g_ai_cur_cy = -1, g_ai_cur_hw = -1, g_ai_cur_hh = -1;
 static int g_ai_cur_cls = -1, g_ai_cur_locked = -1;
 
+/* ---- double-exposure ghost overlay ---- */
+static inline unsigned lin_off(unsigned x, unsigned y);
+static volatile const uint16_t *g_ghost_src;
+static volatile int g_ghost_on;
+static volatile int g_ghost_busy;
+static int g_ghost_w, g_ghost_h, g_ghost_x0, g_ghost_y0, g_ghost_wt;
+static volatile unsigned g_fb_hook_hits;
+static volatile unsigned g_fb_stamp_cnt;
+static volatile unsigned g_fb_last_req;
+static volatile int g_ghost_sampled;
+static volatile int g_ghost_fmt;
+static volatile unsigned g_ghost_zlow, g_ghost_zhigh;
+static uint16_t g_bg_a, g_bg_b;
+static volatile unsigned g_ghost_px0, g_ghost_px1, g_ghost_px2, g_ghost_px3;
+static volatile unsigned g_ghost_set_ms;
+static unsigned long g_flips[2];
+static volatile int g_vdf_installed;
+static volatile unsigned g_vdf_hits;
+
+#define GH_FMT_LOW_A   1
+#define GH_FMT_HIGH_A  2
+
+static uint16_t ghost_pack_px(int fmt, uint16_t s, unsigned alpha)
+{
+    unsigned r = ((unsigned)s >> 12) & 15u;
+    unsigned g = ((unsigned)s >> 8) & 15u;
+    unsigned b = ((unsigned)s >> 4) & 15u;
+    if (fmt == GH_FMT_HIGH_A)
+        return (uint16_t)(((alpha & 15u) << 12) | (r << 8) | (g << 4) | b);
+    return (uint16_t)((r << 12) | (g << 8) | (b << 4) | (alpha & 15u));
+}
+
+static void ghost_wait_idle(void)
+{
+    int spin;
+    for (spin = 0; spin < 50 && g_ghost_busy; spin++)
+        a7r3_nanosleep_ms(1u);
+}
+
+static void ghost_erase(void)
+{
+    const uint16_t *src = (const uint16_t *)g_ghost_src;
+    int w = g_ghost_w, h = g_ghost_h;
+    int x0 = g_ghost_x0, y0 = g_ghost_y0;
+    int tx, ty;
+    int fmt = g_ghost_fmt;
+
+    if (!g_fb_ok || !src || w <= 0 || h <= 0 || fmt == 0)
+        return;
+    if (x0 < 0 || y0 < 0 || x0 + w > (int)A7R4_FB_W || y0 + h > (int)A7R4_FB_H)
+        return;
+    for (ty = 0; ty < h; ty++) {
+        for (tx = 0; tx < w; tx++) {
+            uint16_t stamp = ghost_pack_px(fmt, src[ty * w + tx], (unsigned)g_ghost_wt);
+            unsigned off = lin_off((unsigned)(x0 + tx), (unsigned)(y0 + ty));
+            if (g_flip_va[off] == stamp) g_flip_va[off] = 0u;
+            if (g_flip_vb[off] == stamp) g_flip_vb[off] = 0u;
+        }
+    }
+    a7r3_dsb();
+}
+
+static void ghost_stamp(void)
+{
+    const uint16_t *src = (const uint16_t *)g_ghost_src;
+    int w = g_ghost_w, h = g_ghost_h;
+    int x0 = g_ghost_x0, y0 = g_ghost_y0;
+    int tx, ty, fmt;
+    unsigned wa = 0u, wb = 0u;
+
+    if (!g_fb_ok || !src || !g_ghost_on || g_ov_active || w <= 0 || h <= 0)
+        return;
+    if (x0 < 0 || y0 < 0 || x0 + w > (int)A7R4_FB_W || y0 + h > (int)A7R4_FB_H)
+        return;
+    if (g_ghost_busy)
+        return;
+    g_ghost_busy = 1;
+    a7r3_dsb();
+    if (!g_ghost_sampled) {
+        g_bg_a = g_flip_va[lin_off(8u, 472u)];
+        g_bg_b = g_flip_vb[lin_off(8u, 472u)];
+        g_ghost_fmt = GH_FMT_LOW_A;
+        g_ghost_sampled = 1;
+    }
+    fmt = g_ghost_fmt ? g_ghost_fmt : GH_FMT_LOW_A;
+    g_ghost_px0 = g_flip_va[lin_off(320u, 240u)];
+    g_ghost_px1 = g_flip_vb[lin_off(320u, 240u)];
+    g_ghost_px2 = g_flip_va[lin_off(10u, 10u)];
+    g_ghost_px3 = g_flip_vb[lin_off(630u, 470u)];
+    for (ty = 0; ty < h; ty++) {
+        for (tx = 0; tx < w; tx++) {
+            uint16_t stamp = ghost_pack_px(fmt, src[ty * w + tx], (unsigned)g_ghost_wt);
+            unsigned off = lin_off((unsigned)(x0 + tx), (unsigned)(y0 + ty));
+            uint16_t da = g_flip_va[off];
+            uint16_t db = g_flip_vb[off];
+            if (((da & 15u) == 0u) || (da == g_bg_a)) { g_flip_va[off] = stamp; wa++; }
+            if (((db & 15u) == 0u) || (db == g_bg_b)) { g_flip_vb[off] = stamp; wb++; }
+        }
+    }
+    g_ghost_zlow = wa;
+    g_ghost_zhigh = wb;
+    a7r3_dsb();
+    g_fb_stamp_cnt++;
+    g_ghost_busy = 0;
+    a7r3_dsb();
+}
+
+void a7r4_fb_ghost_set(const uint16_t *src, int w, int h, int x0, int y0, int weight)
+{
+    if (weight < 1) weight = 1;
+    if (weight > 14) weight = 14;
+    g_ghost_on = 0;
+    a7r3_dsb();
+    ghost_wait_idle();
+    ghost_erase();
+    g_ghost_sampled = 0;
+    g_ghost_fmt = 0;
+    g_ghost_src = src;
+    g_ghost_w = w;
+    g_ghost_h = h;
+    g_ghost_x0 = x0;
+    g_ghost_y0 = y0;
+    g_ghost_wt = weight;
+    a7r3_dsb();
+    g_ghost_set_ms = a7r3_now_ms();
+    g_ghost_on = (src != NULL) ? 1 : 0;
+    a7r3_dsb();
+}
+
+void a7r4_fb_ghost_suspend(void)
+{
+    g_ghost_on = 0;
+    a7r3_dsb();
+}
+
+void a7r4_fb_ghost_clear(void)
+{
+    g_ghost_on = 0;
+    a7r3_dsb();
+    ghost_wait_idle();
+    ghost_erase();
+    g_ghost_src = NULL;
+    g_ghost_w = g_ghost_h = 0;
+    g_ghost_wt = 0;
+    a7r3_dsb();
+}
+
+void a7r4_fb_diag_reset(void)
+{
+    g_fb_hook_hits = 0u;
+    g_fb_stamp_cnt = 0u;
+    g_fb_last_req = 0u;
+    g_ghost_sampled = 0;
+    g_ghost_fmt = 0;
+    g_ghost_zlow = 0u;
+    g_ghost_zhigh = 0u;
+    g_ghost_px0 = g_ghost_px1 = g_ghost_px2 = g_ghost_px3 = 0u;
+    a7r3_dsb();
+}
+
+void a7r4_fb_diag(unsigned long out[12])
+{
+    if (!out)
+        return;
+    out[0] = g_ioctl_got ? 1u : 0u;
+    out[1] = g_fb_hook_hits;
+    out[2] = g_fb_stamp_cnt;
+    out[3] = g_ghost_zlow;
+    out[4] = g_ghost_zhigh;
+    out[5] = (unsigned long)g_ghost_fmt;
+    out[6] = g_ghost_px0;
+    out[7] = g_ghost_px1;
+    out[8] = g_ghost_px2;
+    out[9] = g_ghost_px3;
+    out[10] = g_flips[0];
+    out[11] = g_flips[1];
+}
+
+void a7r4_fb_ghost_refresh(void)
+{
+    if (g_ioctl_got)
+        return;
+    if (g_ghost_on && !g_ov_active && (unsigned)(a7r3_now_ms() - g_ghost_set_ms) >= 180u)
+        ghost_stamp();
+}
+
+int a7r4_fb_vdf_hook_installed(void)
+{
+    return g_vdf_installed;
+}
+
+unsigned a7r4_fb_vdf_hook_hits(void)
+{
+    return g_vdf_hits;
+}
+
+#define LIBOBJ_VSLOT_OSD      0x0138447cUL
+#define LIBOBJ_VSLOT_OSD_ORIG 0x00766cf9UL
+#define LIBOBJ_OSD_WRAP_FN    0x00766cf8UL
+
+typedef int (*osd_update_fn)(void *p0, void *p1, void *p2);
+static unsigned long g_vsl_obj_base;
+
+__attribute__((noinline))
+static int vdf_osd_update_wrap(void *p0, void *p1, void *p2)
+{
+    osd_update_fn orig;
+    int rc;
+    orig = (osd_update_fn)(uintptr_t)(g_vsl_obj_base + LIBOBJ_OSD_WRAP_FN + 1UL);
+    rc = orig(p0, p1, p2);
+    if (g_fb_ok && g_ghost_on && g_ghost_src && !g_ov_active) {
+        g_vdf_hits++;
+        ghost_stamp();
+    }
+    return rc;
+}
+
+int a7r4_fb_install_vdf_hook(void)
+{
+    unsigned long obj_base, slot_va, page, cur;
+    volatile unsigned long *slot;
+    long rc;
+
+    if (g_vdf_installed)
+        return 0;
+    a7r3_log_str("A7R4_FB_VT_BEGIN\n");
+    obj_base = a7r3_mod_base("/libObj.so");
+    if (!obj_base) {
+        a7r3_log_str("A7R4_FB_VT_ERR=base\n");
+        return -1;
+    }
+    slot_va = obj_base + LIBOBJ_VSLOT_OSD;
+    slot = (volatile unsigned long *)(uintptr_t)slot_va;
+    cur = *slot;
+    a7r3_log_hex("A7R4_FB_VT_CUR=", cur);
+    if (cur != obj_base + LIBOBJ_VSLOT_OSD_ORIG) {
+        a7r3_log_str("A7R4_FB_VT_ERR=mismatch\n");
+        return -2;
+    }
+    page = slot_va & ~0xfffUL;
+    rc = a7r3_sys3(125L /* mprotect */, (long)page, 0x1000L, 7L);
+    if (rc != 0) {
+        a7r3_log_hex("A7R4_FB_VT_MP=", (unsigned long)rc);
+        return -3;
+    }
+    g_vsl_obj_base = obj_base;
+    *slot = (unsigned long)(uintptr_t)&vdf_osd_update_wrap;
+    a7r3_dsb();
+    (void)a7r3_sys3(125L /* mprotect */, (long)page, 0x1000L, 3L);
+    a7r3_dsb();
+    g_vdf_installed = 1;
+    a7r3_log_hex("A7R4_FB_VT_OK=", (unsigned long)(uintptr_t)&vdf_osd_update_wrap);
+    return 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* Surface discovery                                                   */
 /* ------------------------------------------------------------------ */
@@ -226,6 +481,8 @@ int a7r4_fb_init(void)
         flips[0] = flips[1];
         flips[1] = t;
     }
+    g_flips[0] = flips[0];
+    g_flips[1] = flips[1];
     a7r3_log_hex("A7R4_FB_FLIPA=", flips[0]);
     a7r3_log_hex("A7R4_FB_FLIPB=", flips[1]);
 
@@ -946,8 +1203,15 @@ static int fb_ioctl_hook(int fd, unsigned long req, unsigned long arg)
 {
     int rc;
 
-    if (!g_fb_ok || (!g_pb_box_active && !g_ov_active && !g_ai_box_active) ||
-        (req & 0xff00u) != 0x8200u)
+    if (!g_fb_ok || (req & 0xff00u) != 0x8200u)
+        return g_orig_ioctl(fd, req, arg);
+    if (req == 0xc0048211UL || req == 0xc0048212UL) {
+        g_fb_hook_hits++;
+        g_fb_last_req = (unsigned)req;
+    }
+    if (g_ghost_on && a7r3_pb_focus_in_playback())
+        a7r4_fb_ghost_suspend();
+    if (!g_pb_box_active && !g_ov_active && !g_ai_box_active && !g_ghost_on)
         return g_orig_ioctl(fd, req, arg);
     rc = g_orig_ioctl(fd, req, arg);
     if (req == 0xc0048211UL || req == 0xc0048212UL) {
@@ -967,6 +1231,13 @@ static int fb_ioctl_hook(int fd, unsigned long req, unsigned long arg)
             a7r3_dsb();
             if (g_pb_box_active && !g_pb_updating && a7r3_pb_focus_allow_stamp())
                 a7r4_fb_pb_box_native_draw();
+            g_pb_in_ioctl = 0;
+            a7r3_dsb();
+        } else if (g_ghost_on && !g_pb_updating && !a7r3_pb_focus_in_playback()) {
+            g_pb_in_ioctl = 1;
+            a7r3_dsb();
+            if (g_ghost_on && !g_pb_updating && !a7r3_pb_focus_in_playback())
+                ghost_stamp();
             g_pb_in_ioctl = 0;
             a7r3_dsb();
         } else if (g_ai_box_active && !g_ai_updating &&

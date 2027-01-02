@@ -1,6 +1,6 @@
 [简体中文](README.md) | **English**
 
-# Sony A7R4 Extra Menu Enhanced · V3.2.3 (On-Camera INT8 AI Tracking + 5GHz QR Gallery + 38 Calibrated Film LUTs)
+# Sony A7R4 Extra Menu Enhanced · V3.3.0 (Double Exposure + Timed Bulb/14-bit RAW + INT8 AI + 5GHz Gallery + 38 Film LUTs)
 
 An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware 1.20)**, built on [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) and [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE).
 
@@ -8,7 +8,29 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 
 ---
 
-## What's New in V3.2.3 (Latest)
+## What's New in V3.3.0 (Latest)
+
+Integrated upstream [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) v73 modules, expanding Tab 7 to **9 pages** with `/log/a7r4_cfg.bin` v4 auto-persistence (backward-compatible with v2/v3):
+
+### Page 8: In-Camera Double Exposure (Full 60MP JPEG Compositing)
+- **Capabilities** ([`a7r4_double_exp.c`](addon/src/modules/a7r4_double_exp.c) · [`a7r4_de_core.c`](addon/src/modules/a7r4_de_core.c)):
+  - **5 blend modes**: Screen / Lighten / Average / Add / Darken, **2–4 exposures**;
+  - **Live-view ghost overlay**: Off / 25% / 40% / 60% (mutually exclusive with the Page 6 Wi-Fi QR card);
+  - Full-resolution 60MP streaming decode/encode via embedded ARM NEON `libjpeg-turbo`, preserving Sony XMP/MPF & 1616×1080 preview for native playback.
+- **How It Works (Workflow)**:
+  1. **Prerequisite**: File format must include **JPEG** (`JPEG` or `RAW+JPEG`; RAW-only will not trigger).
+  2. **Arm**: Choose mode, shot count, and ghost opacity on Page 8, select **Start → Start Now**, then press `MENU` to return to live view (it does **not** auto-fire the shutter; it waits in the background for new JPEGs).
+  3. **Shot 1 (Ghost Overlay)**: Press the shutter manually for shot 1; after ~1s, shot 1 appears as a semi-transparent ghost overlay in live view for alignment (pauses automatically if you enter playback, resumes when returning to live view).
+  4. **Remaining Shots (Auto-Compose)**: Frame and shoot the remaining 1–3 frames manually; once complete, the ghost clears and the camera composites all frames in-camera, **overwriting the last JPEG** (earlier individual shots remain on the SD card).
+  5. **Continuous Mode & Stopping**: **It does NOT auto-exit after one group**—it automatically resets the baseline and waits for the next double-exposure group. When finished, return to Page 8 and select **Stop Double Exposure** to exit.
+
+### Page 9: Timed Bulb + Long-Exposure 14-bit RAW
+- **Timed Bulb** ([`a7r4_bulb.c`](addon/src/modules/a7r4_bulb.c)): Off / 45–600s presets / Custom (1–600s, 33 steps). In **M mode at `BULB`**, press the shutter once and release—the camera holds exposure for the target duration and releases automatically (press again to stop early).
+- **Long-Exposure 14-bit RAW**: Pure-RAM 4-byte runtime patch to `av-cam.bin` keeping true 14-bit RAW during Bulb/long exposures (recommended: Uncompressed RAW, Silent Shooting Off, Long Exp. NR Off; verify `stride=1` with [`toolkit/tools/check_arw_bit.py`](toolkit/tools/check_arw_bit.py)).
+
+---
+
+## V3.2.3 Playback AF Focus Reticle Fixes
 
 - **Fixed Playback AF Focus Reticle Remaining Visible While Zoomed** ([`a7r4_pbctx.c`](addon/src/modules/a7r4_pbctx.c) · [`a7r4_pb_focus.c`](addon/src/modules/a7r4_pb_focus.c)):
   - Hooked `viewUnified2.so`'s `ViewZoomPb` vtable (view ID `0x25`) so playback zoom entered via physical button, dial, or touch pinch immediately hides the focus reticle, keeps it hidden while panning or switching photos in zoom mode, and restores it automatically upon exiting zoom.
@@ -70,10 +92,10 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 
 ---
 
-## Core Features (V2.0 + V3.2.3)
+## Core Features (V2.0 + V3.3.0)
 
-- **Full Settings Auto-Persistence (v3)** ([`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)): Persists Pages 1–5 + Page 7 AI settings with magic header + FNV-1a checksum to isolated `/log/a7r4_cfg.bin` (backward-compatible with v2; survives battery swaps, reboots, and SD formatting).
-- **Rootless Native Android USB-OTG Injector V3.2.3** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.2.3 `.so` and 38 color-calibrated film simulation LUTs.
+- **Full Settings Auto-Persistence (v4)** ([`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)): Persists Pages 1–5 + Page 7 AI + Page 8 Double Exposure + Page 9 Timed Bulb/14-bit RAW settings with magic header + FNV-1a checksum to isolated `/log/a7r4_cfg.bin` (backward-compatible with v2/v3; survives battery swaps, reboots, and SD formatting).
+- **Rootless Native Android USB-OTG Injector V3.3.0** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.3.0 `.so` and 38 color-calibrated film simulation LUTs.
 - **Windows Compatibility Fixes**: Auto-loads `libusb-package` DLL, handles `CreateFile` permission errors, and fixes multi-MB `PID 0x0336` USB ZLP framing.
 - **Full Companion Toolchain** ([`tools/`](tools/) & [`sd_pack/`](sd_pack/)): Read-only NVRAM & `/dev/nflasha*` flash backup scripts, S-Log3 `.cube` → `.zplook` direct-out converter, 16-look film LUT generator, and 8 synthesized mechanical shutter WAVs.
 
@@ -86,9 +108,9 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 - Camera USB mode: `MENU → Setup → USB Connection → Mass Storage`, battery ≥ 40%.
 
 ### Option A: Rootless Android Injection (Recommended)
-1. Download **`A7R4-Injector-V3.2.3.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
-2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.2.3**, tap **Inject**, approve the USB prompts, and unplug once finished.
-3. Open `MENU` → Tab 7 (**Extra Menu**) → **Page 6** (5GHz QR Wi-Fi Gallery) or **Page 7** (INT8 AI Detection & Tracking; copy `sd_pack/AI_MODELS/` to SD root `/AI_MODELS/`).
+1. Download **`A7R4-Injector-V3.3.0.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
+2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.3.0**, tap **Inject**, approve the USB prompts, and unplug once finished.
+3. Open `MENU` → Tab 7 (**Extra Menu**, 9 pages) → **Page 6** (5GHz QR Wi-Fi Gallery), **Page 7** (INT8 AI Detection & Tracking), **Page 8** (Double Exposure), or **Page 9** (Timed Bulb & 14-bit Long-Exposure RAW).
 
 ### Option B: Windows One-Click Injection
 1. Install Python 3.10+ dependencies: `python -m pip install -r requirements.txt`

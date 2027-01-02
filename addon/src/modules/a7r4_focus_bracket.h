@@ -42,6 +42,12 @@ void a7r4_fbr_stop(void);
 void a7r4_fbr_reset(void);
 void a7r4_fbr_tick(void);
 
+int  a7r4_fbr_wph_submit(int arg0, int arg1);
+int  a7r4_fbr_wph_take_rc(int *out_rc);
+int  a7r4_fbr_wph_cancel_pending(int *out_a0, int *out_a1);
+int  a7r4_fbr_wph_direct(int arg0, int arg1);
+int  a7r4_fbr_wph_busy(void);
+
 const char *a7r4_fbr_step_name(int s);
 const char *a7r4_fbr_dir_name(int d);
 

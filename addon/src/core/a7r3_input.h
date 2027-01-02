@@ -75,7 +75,11 @@ unsigned a7r3_input_nav_key_press_seq(void);
 /* Inject native key press/release via OSAL input queue and snoop touch taps. */
 int  a7r3_input_send_key_click(unsigned key_code, unsigned hold_ms);
 int  a7r3_input_send_raw(unsigned key_code, unsigned w1, unsigned w2, unsigned w3);
+int  a7r3_input_send_raw_msg(unsigned qid, const void *data, unsigned len, unsigned timeout_ms);
+void a7r3_input_set_phys_key_cb(int (*cb)(unsigned code, unsigned status));
 int  a7r3_input_send_ev(unsigned key_code, unsigned press, unsigned ex);
+/* ex tag: injected S2 release must pass through the phys-key callback (not be swallowed). */
+#define A7R3_INPUT_PASS_TAG 0x5a3e0001u
 int  a7r3_input_fb_test(int kind);
 void a7r3_input_set_touch_tap_watch(int enable);
 int  a7r3_input_poll_touch_tap(int *out_x, int *out_y);

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Cross-compile Sony A7R4 Extra Menu V3.2.3 addon_a7r4_stage2.so
-(full auto-persistence + Page 6 5GHz Wi-Fi Gallery + Page 7 Cortex-A5 INT8 AI + playback focus fixes)
+"""Cross-compile Sony A7R4 Extra Menu V3.3.0 addon_a7r4_stage2.so
+(full v4 auto-persistence + Page 6 5GHz Gallery + Page 7 Cortex-A5 INT8 AI +
+ Page 8 Double Exposure + Page 9 Timed Bulb & Long-Exposure 14-bit RAW)
 using ziglang cc + user-extracted camera /lib stubs + pyelftools strict validation.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import os
 import shutil
 import struct
@@ -19,8 +21,9 @@ from elftools.elf.sections import SymbolTableSection
 ROOT = Path(__file__).resolve().parent.parent
 ADDON = ROOT / "addon"
 SRC = ADDON / "src"
+TP = ADDON / "third_party"
 FW_LIB = Path(os.environ.get("A7R4_FW_LIB", str(ROOT / "fw_lib")))
-OUT_SO = ROOT / "build_v3" / "addon_a7r4_stage2_v3.2.3.so"
+OUT_SO = ROOT / "build_v3" / "addon_a7r4_stage2_v3.3.0.so"
 
 SRCS = [
     SRC / "core" / "a7r3_sys.c",
@@ -36,11 +39,80 @@ SRCS = [
     SRC / "modules" / "a7r4_pb_focus.c",
     SRC / "modules" / "a7r4_lut.c",
     SRC / "modules" / "a7r4_focus_bracket.c",
+    SRC / "modules" / "a7r4_double_exp.c",
+    SRC / "modules" / "a7r4_bulb.c",
+    SRC / "modules" / "a7r4_de_core.c",
+    SRC / "modules" / "a7r4_de_blend-neon.c",
+    SRC / "modules" / "a7r4_de_fs.c",
+    SRC / "modules" / "a7r4_de_ghost.c",
+    SRC / "compat" / "aeabi_div.c",
     SRC / "modules" / "a7r4_kmod.c",
     SRC / "modules" / "a7r4_persist.c",
     SRC / "modules" / "a7r4_qr.c",
     SRC / "modules" / "a7r4_wifi_share.c",
     SRC / "entries" / "a7r4_stage2.c",
+    TP / "picojpeg" / "pj0.c",
+    TP / "libjpeg-turbo" / "jcapimin.c",
+    TP / "libjpeg-turbo" / "jcapistd.c",
+    TP / "libjpeg-turbo" / "jccoefct.c",
+    TP / "libjpeg-turbo" / "jccolor.c",
+    TP / "libjpeg-turbo" / "jcdctmgr.c",
+    TP / "libjpeg-turbo" / "jchuff.c",
+    TP / "libjpeg-turbo" / "jcicc.c",
+    TP / "libjpeg-turbo" / "jcinit.c",
+    TP / "libjpeg-turbo" / "jcmainct.c",
+    TP / "libjpeg-turbo" / "jcmarker.c",
+    TP / "libjpeg-turbo" / "jcmaster.c",
+    TP / "libjpeg-turbo" / "jcomapi.c",
+    TP / "libjpeg-turbo" / "jcparam.c",
+    TP / "libjpeg-turbo" / "jcphuff.c",
+    TP / "libjpeg-turbo" / "jcprepct.c",
+    TP / "libjpeg-turbo" / "jcsample.c",
+    TP / "libjpeg-turbo" / "jctrans.c",
+    TP / "libjpeg-turbo" / "jdapimin.c",
+    TP / "libjpeg-turbo" / "jdapistd.c",
+    TP / "libjpeg-turbo" / "jdcoefct.c",
+    TP / "libjpeg-turbo" / "jdcolor.c",
+    TP / "libjpeg-turbo" / "jddctmgr.c",
+    TP / "libjpeg-turbo" / "jdhuff.c",
+    TP / "libjpeg-turbo" / "jdicc.c",
+    TP / "libjpeg-turbo" / "jdinput.c",
+    TP / "libjpeg-turbo" / "jdmainct.c",
+    TP / "libjpeg-turbo" / "jdmarker.c",
+    TP / "libjpeg-turbo" / "jdmaster.c",
+    TP / "libjpeg-turbo" / "jdmerge.c",
+    TP / "libjpeg-turbo" / "jdphuff.c",
+    TP / "libjpeg-turbo" / "jdpostct.c",
+    TP / "libjpeg-turbo" / "jdsample.c",
+    TP / "libjpeg-turbo" / "jdtrans.c",
+    TP / "libjpeg-turbo" / "jerror.c",
+    TP / "libjpeg-turbo" / "jfdctflt.c",
+    TP / "libjpeg-turbo" / "jfdctfst.c",
+    TP / "libjpeg-turbo" / "jfdctint.c",
+    TP / "libjpeg-turbo" / "jidctflt.c",
+    TP / "libjpeg-turbo" / "jidctfst.c",
+    TP / "libjpeg-turbo" / "jidctint.c",
+    TP / "libjpeg-turbo" / "jidctred.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jcgray-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jcphuff-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jcsample-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jdmerge-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jdsample-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jfdctfst-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jidctred-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jquanti-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jccolor-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jidctint-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jidctfst-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "aarch32" / "jchuff-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jdcolor-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "jfdctint-neon.c",
+    TP / "libjpeg-turbo" / "simd" / "arm" / "aarch32" / "jsimd.c",
+    TP / "libjpeg-turbo" / "jmemmgr.c",
+    TP / "libjpeg-turbo" / "jmemnobs.c",
+    TP / "libjpeg-turbo" / "jquant1.c",
+    TP / "libjpeg-turbo" / "jquant2.c",
+    TP / "libjpeg-turbo" / "jutils.c",
 ]
 AI_SRC = SRC / "modules" / "a7r4_tiny_ai.c"
 
@@ -126,14 +198,34 @@ def main() -> int:
     for fn in ("libc-2.11.2.so", "libdl-2.11.2.so", "libpthread-2.11.2.so"):
         if not (FW_LIB / fn).is_file():
             raise FileNotFoundError(
-                f"Missing {FW_LIB / fn}. Extract camera /lib stubs into fw_lib/ or set A7R4_FW_LIB."
+                f"Missing {FW_LIB / fn}. Extract camera /lib/*.so from your A7R4 FW 1.20 "
+                f"and place them in fw_lib/ or set A7R4_FW_LIB."
             )
     OUT_SO.parent.mkdir(parents=True, exist_ok=True)
-    ai_obj = OUT_SO.parent / "a7r4_tiny_ai.o"
+    objdir = OUT_SO.parent / "obj_v330"
+    objdir.mkdir(parents=True, exist_ok=True)
+
+    cc = [sys.executable, "-m", "ziglang", "cc"]
+    common = [
+        "--target=arm-linux-gnueabi", "-fPIC", "-O2", "-g0",
+        "-ffunction-sections", "-fdata-sections",
+        "-nostdlib", "-ffreestanding", "-fno-builtin",
+        "-DNO_GETENV", "-DNO_PUTENV", "-DNEON_INTRINSICS",
+        "-fno-exceptions", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
+        "-fvisibility=hidden",
+        f"-ffile-prefix-map={ROOT}=.",
+        f"-I{SRC / 'compat'}", f"-I{SRC / 'core'}", f"-I{SRC / 'modules'}",
+        f"-I{TP / 'libjpeg-turbo'}", f"-I{TP / 'libjpeg-turbo' / 'simd' / 'arm'}",
+        f"-I{TP / 'picojpeg'}",
+    ]
+
+    tasks: list[tuple[Path, Path, list[str]]] = []
+    ai_obj = objdir / "a7r4_tiny_ai.o"
     ai_cmd = [
-        sys.executable, "-m", "ziglang", "cc",
+        *cc,
         "--target=arm-linux-gnueabi", "-mcpu=cortex_a5", "-mfpu=none", "-mfloat-abi=soft",
-        "-c", "-fPIC", "-O3",
+        "-c", "-fPIC", "-O3", "-g0",
+        "-ffunction-sections", "-fdata-sections",
         "-nostdlib", "-ffreestanding", "-fno-builtin", "-fno-exceptions",
         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
         "-fvisibility=hidden",
@@ -142,30 +234,52 @@ def main() -> int:
         "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
         "-o", str(ai_obj), str(AI_SRC.relative_to(ROOT)),
     ]
-    print("[*] Compiling a7r4_tiny_ai.c with Cortex-A5 -O3 ...")
-    r = subprocess.run(ai_cmd, cwd=str(ROOT))
-    if r.returncode != 0:
-        return r.returncode
+    tasks.append((AI_SRC, ai_obj, ai_cmd))
 
-    cmd = [
-        sys.executable, "-m", "ziglang", "cc",
-        "--target=arm-linux-gnueabi", "-shared", "-fPIC", "-O2",
-        "-nostdlib", "-ffreestanding", "-fno-builtin", "-fno-exceptions",
-        "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
+    objs: list[Path] = [ai_obj]
+    for idx, src in enumerate(SRCS):
+        obj = objdir / f"{idx:03d}_{src.stem}.o"
+        objs.append(obj)
+        third = "third_party" in src.parts
+        cmd = [*cc, *common]
+        if third:
+            cmd += ["-w"]
+        else:
+            cmd += ["-Wall", "-Wextra", "-Wno-unused-parameter"]
+        if src.name.endswith("-neon.c"):
+            cmd = [("--target=arm-linux-gnueabihf" if x == "--target=arm-linux-gnueabi" else x) for x in cmd]
+            cmd += ["-mcpu=cortex_a9+neon", "-mfpu=neon"]
+        cmd += ["-c", str(src.relative_to(ROOT)), "-o", str(obj)]
+        tasks.append((src, obj, cmd))
+
+    print(f"[*] Compiling {len(tasks)} translation units with ziglang cc (parallel) ...")
+    def compile_one(item: tuple[Path, Path, list[str]]) -> tuple[Path, int, str]:
+        src, _, cmd = item
+        r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True)
+        return src, r.returncode, (r.stdout + r.stderr)
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for src, rc, out in ex.map(compile_one, tasks):
+            if out.strip():
+                print(f"--- {src.name} ---\n{out.strip()}")
+            if rc != 0:
+                print(f"[!] Compile failed: {src}")
+                return rc
+
+    link = [
+        *cc,
+        "--target=arm-linux-gnueabi", "-shared", "-fPIC", "-nostdlib",
         "-fvisibility=hidden",
-        f"-ffile-prefix-map={ROOT}=.",
-        "-Wl,--strip-debug",
-        f"-I{SRC / 'core'}", f"-I{SRC / 'modules'}",
-        "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
-        "-Wl,-z,now", "-Wl,-Bsymbolic",
+        "-Wl,-s", "-Wl,--gc-sections", "-Wl,-z,now", "-Wl,-Bsymbolic",
+        "-Wl,--version-script=" + str((ADDON / "tools" / "addon_local.map").relative_to(ROOT)),
         f"-L{FW_LIB}", "-Wl,--no-as-needed",
         "-l:libc-2.11.2.so", "-l:libdl-2.11.2.so", "-l:libpthread-2.11.2.so",
         "-o", str(OUT_SO),
-        *[str(s.relative_to(ROOT)) for s in SRCS],
-        str(ai_obj.relative_to(ROOT)),
+        str((TP / "compiler_rt" / "libcompiler_rt_arm.a").relative_to(ROOT)),
+        *[str(o.relative_to(ROOT)) for o in objs],
     ]
-    print("[*] Linking V3.2.3 addon_a7r4_stage2.so with ziglang cc ...")
-    r = subprocess.run(cmd, cwd=str(ROOT))
+    print("[*] Linking V3.3.0 addon_a7r4_stage2.so with ziglang cc ...")
+    r = subprocess.run(link, cwd=str(ROOT))
     if r.returncode != 0:
         return r.returncode
     print(f"[+] Compiled {OUT_SO} ({OUT_SO.stat().st_size} bytes)")
@@ -175,7 +289,7 @@ def main() -> int:
 
     shutil.copyfile(OUT_SO, ROOT / "toolkit" / "build" / "addon_a7r4_stage2.so")
     shutil.copyfile(OUT_SO, ROOT / "android_app" / "assets" / "addon_a7r4_stage2.so")
-    print("[+] Deployed V3.2.3 addon_a7r4_stage2.so -> toolkit/build & android_app/assets!")
+    print("[+] Deployed V3.3.0 addon_a7r4_stage2.so -> toolkit/build & android_app/assets!")
     return 0
 
 

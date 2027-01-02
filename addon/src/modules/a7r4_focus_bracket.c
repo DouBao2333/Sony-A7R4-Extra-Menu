@@ -116,6 +116,54 @@ void a7r4_fbr_main_tick(void)
     g_wph_done = 1;
 }
 
+int a7r4_fbr_wph_submit(int arg0, int arg1)
+{
+    if (g_wph_req || g_wph_done)
+        return -1;
+    g_wph_a0 = arg0;
+    g_wph_a1 = arg1;
+    g_wph_rc = -99;
+    a7r3_dsb();
+    g_wph_req = 1;
+    return 0;
+}
+
+int a7r4_fbr_wph_take_rc(int *out_rc)
+{
+    if (!g_wph_done)
+        return 0;
+    if (out_rc)
+        *out_rc = g_wph_rc;
+    g_wph_done = 0;
+    return 1;
+}
+
+int a7r4_fbr_wph_cancel_pending(int *out_a0, int *out_a1)
+{
+    int a0, a1;
+    if (!g_wph_req)
+        return 0;
+    a0 = g_wph_a0;
+    a1 = g_wph_a1;
+    g_wph_req = 0;
+    a7r3_dsb();
+    if (out_a0)
+        *out_a0 = a0;
+    if (out_a1)
+        *out_a1 = a1;
+    return 1;
+}
+
+int a7r4_fbr_wph_direct(int arg0, int arg1)
+{
+    return fbr_wph_call(arg0, arg1);
+}
+
+int a7r4_fbr_wph_busy(void)
+{
+    return (g_wph_req || g_wph_done) ? 1 : 0;
+}
+
 int a7r4_fbr_get_count(void)
 {
     int v = g_fbr_count;

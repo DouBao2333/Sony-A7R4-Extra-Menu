@@ -24,6 +24,8 @@
 #include "a7r4_lut.h"
 #include "a7r4_kmod.h"
 #include "a7r4_focus_bracket.h"
+#include "a7r4_double_exp.h"
+#include "a7r4_bulb.h"
 #include "a7r4_persist.h"
 #include "a7r4_wifi_share.h"
 #include "a7r4_tiny_ai.h"
@@ -485,6 +487,8 @@ static void *a7r4_worker(void *arg)
         a7r3_menu_touch_tick();
         a7r3_pb_focus_tick(0);
         a7r4_fbr_tick();
+        a7r4_de_tick();
+        a7r4_bulb_tick();
         a7r4_persist_tick();
         a7r4_wifi_share_tick();
 #endif
@@ -599,6 +603,8 @@ static void *a7r4_worker(void *arg)
         }
         if (a7r3_file_exists(A7R4_GATE_QUIT)) {
             a7r3_native_tab7_remove();
+            a7r4_bulb_reset();
+            a7r4_b14_reset();
             a7r4_wifi_share_shutdown();
             a7r4_ai_remove();
             a7r3_frame_mask_remove();

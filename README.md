@@ -1,6 +1,6 @@
 **简体中文** | [English](README_EN.md)
 
-# Sony A7R4 拓展菜单增强版 · V3.2.3（机内 INT8 AI 识别追焦 + 5GHz 扫码快传 + 38 款原生校准胶片）
+# Sony A7R4 拓展菜单增强版 · V3.3.0（双重曝光 + 定时B门/14位RAW + 机内AI + 5GHz快传 + 38款校准胶片）
 
 基于 [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) 与 [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 打造的 **Sony A7R4（`ILCE-7RM4`，固件 FW 1.20）** 纯 RAM 扩展菜单增强套件。
 
@@ -8,7 +8,30 @@
 
 ---
 
-## V3.2.3 相册回放对焦点显示稳定性修复（最新）
+## V3.3.0 新增第 8 页「双重曝光」与第 9 页「定时 B 门 + 长曝 14-bit RAW」（最新）
+
+整合上游 [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) v73 稳定版模块，拓展菜单升级为 **9 页**，并将参数纳入 `/log/a7r4_cfg.bin` v4 自动记忆（向下兼容 v2/v3）：
+
+### 第 8 页 · 双重曝光（机内 60MP 全分辨率 JPEG 合成）
+- **支持功能**（[`a7r4_double_exp.c`](addon/src/modules/a7r4_double_exp.c) · [`a7r4_de_core.c`](addon/src/modules/a7r4_de_core.c)）：
+  - **5 种混合模式**：滤色 / 明亮 / 平均 / 加法 / 黑暗；
+  - **张数**：2 / 3 / 4 张；
+  - **取景残影**：关闭 / 25% / 40% / 60%（已与第 6 页 Wi-Fi 二维码卡片互斥防重叠）；
+  - 内嵌 `libjpeg-turbo`（ARM NEON 加速）全分辨率流式解编码，合成后补齐 Sony 原厂 XMP/MPF 与 1616×1080 预览图，回放完全正常。
+- **使用流程说明（请务必先看）**：
+  1. **前提**：相机照片格式必须包含 **JPEG**（`JPEG` 或 `RAW+JPEG`，纯 RAW 不会触发）。
+  2. **开启**：在第 8 页选好模式、张数和残影透明度后，点 **「开始双重曝光 → 立即开始」**，然后手动按 `MENU` 退回拍摄界面（**不会自动按快门**，此时进入后台等待新照片状态）。
+  3. **拍第 1 张（出现残影）**：手动按快门拍第 1 张；约 1 秒后第 1 张会自动以半透明残影叠加在实时取景画面上供对位（中途按回放看图会暂停残影，退出回放自动恢复）。
+  4. **拍完剩余张数（自动合成）**：对好位后手动按快门拍第 2 张（或第 3/4 张）；拍齐后自动关残影并在机内合成，**直接覆盖最后一张 JPG**（前面几张原图仍保留在 SD 卡中）。
+  5. **连续组模式与退出**：**合成完一组后不会自动退出双重曝光**，而是自动以当前照片重建基线等待下一组（方便连续创作）；拍完不想再用时，请回到第 8 页点 **「停止双重曝光 → 立即停止」** 退出。
+
+### 第 9 页 · 定时 B 门 + 长曝 14-bit RAW
+- **定时 B 门**（[`a7r4_bulb.c`](addon/src/modules/a7r4_bulb.c)）：支持 `关闭 / 45–600 秒预设 / 自定义（1–600 秒，33 档）`。在 **M 档将快门调至 `BULB`** 后，按一次快门即可松手，相机自动保持设定秒数后释放（曝光中途再按一次快门可提前结束）。
+- **长曝 14-bit RAW**：纯内存运行期对 `av-cam.bin` 打入 4 字节补丁，解除 B 门/长曝光回落 12-bit 限制、输出真 14-bit RAW（建议：**未压缩 RAW、关闭静音拍摄、关闭长时曝光降噪**；可用 [`toolkit/tools/check_arw_bit.py`](toolkit/tools/check_arw_bit.py) 检验 `stride=1` 真 14-bit）。
+
+---
+
+## V3.2.3 相册回放对焦点显示稳定性修复
 
 - **修复回放放大查看时焦点框残留问题**（[`a7r4_pbctx.c`](addon/src/modules/a7r4_pbctx.c) · [`a7r4_pb_focus.c`](addon/src/modules/a7r4_pb_focus.c)）：
   - 挂钩 `viewUnified2.so` 的 `ViewZoomPb` 虚表（view ID `0x25`），无论通过按键、拨轮还是触屏双指进入回放放大，焦点框均立即隐藏，放大平移或放大态切图不再停留于全图坐标；退出放大后自动恢复。
@@ -77,10 +100,10 @@
 
 ---
 
-## 完整特性一览（V2.0 + V3.2.3）
+## 完整特性一览（V2.0 + V3.3.0）
 
-- **全 7 页相机设置自动记忆**（[`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)）：自动持久化第 1–5 页与第 7 页 AI 全部开关、微调与所选模型至隔离日志分区 `/log/a7r4_cfg.bin`（带魔数与 FNV-1a 校验，兼容 v2），换电池/重启/格式化 SD 卡不丢失；支持相机内「恢复全部默认设置」或 Android App 一键「清除记忆」。
-- **原生 Android 免 Root 随身注入器 V3.2.3**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.2.3 `.so` 与 38 款原生校准胶片模拟 LUT 兜底包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 与 `A7R4_AI_*` 摘要）。
+- **全 9 页相机设置自动记忆（v4）**（[`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)）：自动持久化第 1–5 页、第 7 页 AI、第 8 页双重曝光与第 9 页定时 B 门 / 14-bit RAW 全部设置至隔离日志分区 `/log/a7r4_cfg.bin`（带魔数与 FNV-1a 校验，兼容 v2/v3），换电池/重启/格式化 SD 卡不丢失；支持相机内「恢复全部默认设置」或 Android App 一键「清除记忆」。
+- **原生 Android 免 Root 随身注入器 V3.3.0**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.3.0 `.so` 与 38 款原生校准胶片模拟 LUT 兜底包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 与 `A7R4_AI_*` 摘要）。
 - **Windows 实机兼容修复**：自动加载 `libusb-package`、兼容磁盘权限异常、修复 `PID 0x0336` 大文件 USB ZLP 拆包问题。
 - **全套工具链**（[`tools/`](tools/) & [`sd_pack/`](sd_pack/)）：只读 NVRAM/全分区备份工具（[`backup_camera.py`](tools/backup_camera.py) / [`dump_flash.py`](tools/dump_flash.py)）、S-Log3 `.cube` → 机内直出 `.zplook` 转换器（[`cube_to_zplook.py`](tools/cube_to_zplook.py)）、16 款胶片模拟 LUT 生成器与 8 款物理合成快门 WAV 生成器。
 
@@ -110,12 +133,14 @@
 - 相机设置：`MENU → 设置 → USB 连接` 设为 **大容量存储（Mass Storage）**，电量 ≥ 40%。
 
 ### 方式 A：Android 手机免 Root 随身注入（推荐）
-1. 前往 [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) 下载 **`A7R4-Injector-V3.2.3.apk`** 并安装到安卓手机（或本地执行 `python android_app/build_apk.py` 自行构建）。
-2. 双头 Type-C 数据线直连手机与相机 → 打开 **A7R4 注入器 V3.2.3** → 点击 **「一键注入 A7R4 拓展菜单 (V3.2.3)」** → 授予 USB 权限 → 3–5 秒注入完成。
-3. 拔线按 `MENU` 翻到最右侧第 7 类 **「拓展菜单」**：
+1. 前往 [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) 下载 **`A7R4-Injector-V3.3.0.apk`** 并安装到安卓手机（或本地执行 `python android_app/build_apk.py` 自行构建）。
+2. 双头 Type-C 数据线直连手机与相机 → 打开 **A7R4 注入器 V3.3.0** → 点击 **「一键注入 A7R4 拓展菜单 (V3.3.0)」** → 授予 USB 权限 → 3–5 秒注入完成。
+3. 拔线按 `MENU` 翻到最右侧第 7 类 **「拓展菜单」（共 9 页）**：
    - 第 1–5 页：自定义快门音、画幅遮罩、实时直出 LUT 与微调、焦点包围（全部自动记忆）；
    - **第 6 页「无线快传相册」**：开启 `开 (5GHz 优先)` → 手机先扫左码连 Wi-Fi、再扫右码打开网页相册极速下原图；
-   - **第 7 页「AI 目标识别与追焦」**：将 [`sd_pack/AI_MODELS/`](sd_pack/AI_MODELS/) 拷入 SD 卡根目录 `/AI_MODELS/`，打鸟推荐 **`09_bird_eco80_fast.a7ai`** 或 **`08_bird_fast_v2.a7ai`** + **`仅全图 (极速)`**。
+   - **第 7 页「AI 目标识别与追焦」**：将 [`sd_pack/AI_MODELS/`](sd_pack/AI_MODELS/) 拷入 SD 卡根目录 `/AI_MODELS/`，打鸟推荐 **`09_bird_eco80_fast.a7ai`** 或 **`08_bird_fast_v2.a7ai`** + **`仅全图 (极速)`**；
+   - **第 8 页「双重曝光」**：需开启 JPEG/RAW+JPEG；点「立即开始」退回取景 → 手动拍第 1 张出残影对位 → 拍完剩余张数自动合成覆盖最后一张（连续组模式，用完回第 8 页点「停止双重曝光」）；
+   - **第 9 页「定时 B 门 + 长曝 14-bit RAW」**：M 档 `BULB` 按一次快门自动计时释放，并支持长曝真 14-bit RAW。
 
 ### 方式 B：Windows 电脑一键注入
 1. 安装依赖（Python 3.10+）：

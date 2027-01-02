@@ -30,6 +30,9 @@ int  a7r4_fb_ready(void);
  * GPU present (ioctl 0xc0048211 / 0xc0048212) while it is allowed. */
 int  a7r4_fb_install_ioctl_hook(void);
 void a7r4_fb_remove_ioctl_hook(void);
+int  a7r4_fb_install_vdf_hook(void);
+int  a7r4_fb_vdf_hook_installed(void);
+unsigned a7r4_fb_vdf_hook_hits(void);
 
 /* Lightweight pixel-exact transparent AF reticle overlay for playback mode.
  * style 0 = corner brackets + center dot, style 1 = plain full frame, no dot. */
@@ -49,5 +52,13 @@ int  a7r4_fb_rect_overlay_is_active(void);
 /* Live-view AI detection reticle overlay (independent of playback AF reticle). */
 void a7r4_fb_ai_box_show(int cx, int cy, int hw, int hh, int cls, int conf_pct, int locked);
 void a7r4_fb_ai_box_hide(void);
+
+/* Double-exposure live-view ghost overlay (mutually exclusive with QR overlay). */
+void a7r4_fb_ghost_set(const uint16_t *src, int w, int h, int x0, int y0, int weight);
+void a7r4_fb_ghost_clear(void);
+void a7r4_fb_ghost_suspend(void);
+void a7r4_fb_diag_reset(void);
+void a7r4_fb_diag(unsigned long out[12]);
+void a7r4_fb_ghost_refresh(void);
 
 #endif /* A7R4_FB_H_INC */

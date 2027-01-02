@@ -104,6 +104,8 @@ static volatile int g_ev_real_valid_arr[2];
 static volatile int g_ev_log_pending;
 static volatile a7r3_ext_dismiss_cb g_ext_cb;
 static volatile a7r3_nonnative_cb g_nonnative_cb;
+typedef int (*a7r3_phys_key_cb)(unsigned code, unsigned status);
+static volatile a7r3_phys_key_cb g_phys_key_cb;
 static volatile unsigned g_ext_code;
 static volatile unsigned g_ext_status;
 static volatile int g_ext_pending;
@@ -242,6 +244,21 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
             if (a7r4_ai_main_tick)
                 a7r4_ai_main_tick();
             g_last_input_qid = qid;
+            if (w[0] == 0xA7u && w[3] == A7R3_INPUT_PASS_TAG) {
+                /* Injected release (timed-B 结束): clear tag and let it reach firmware. */
+                ((unsigned *)msg)[3] = 0u;
+                a7r3_dsb();
+            } else if (g_phys_key_cb && w[0] == 0xA7u) {
+                a7r3_phys_key_cb pcb = g_phys_key_cb;
+                int swallow = pcb(w[0], w[2]);
+                if (swallow) {
+                    if (g_osal_free_msg) {
+                        g_osal_free_msg(qid, msg);
+                        continue;
+                    }
+                    return rc;
+                }
+            }
             /* FB_PROBE v3: 0xa7 全字段记录 + 输入队列上首次出现的新 w0(用于抓实体快门) */
             if (w[0] == 0xA7u) {
                 static unsigned fb_in_n = 0u;
@@ -692,6 +709,7 @@ void a7r3_input_remove(void)
     }
     g_ev_dial_shield = 0;
     g_nonnative_cb = NULL;
+    g_phys_key_cb = NULL;
     a7r3_dsb();
     if (g_get_phy_got) {
         *g_get_phy_got = g_orig_get_phy_got;
@@ -840,6 +858,34 @@ void a7r3_input_set_nonnative_cb(a7r3_nonnative_cb cb)
 {
     g_nonnative_cb = cb;
     a7r3_dsb();
+}
+
+void a7r3_input_set_phys_key_cb(int (*cb)(unsigned, unsigned))
+{
+    g_phys_key_cb = cb;
+    a7r3_dsb();
+}
+
+int a7r3_input_send_raw_msg(unsigned qid, const void *data, unsigned len, unsigned timeout_ms)
+{
+    void *msg = NULL;
+    unsigned char *d;
+    unsigned i;
+
+    if (!g_osal_valloc || !g_osal_snd_msg || !data || len == 0u || len > 4096u)
+        return -1;
+    if (g_osal_valloc(qid, &msg, len, timeout_ms) != 0 || !msg)
+        return -1;
+    d = (unsigned char *)msg;
+    for (i = 0u; i < len; i++)
+        d[i] = ((const unsigned char *)data)[i];
+    a7r3_dsb();
+    if (g_osal_snd_msg(qid, msg) != 0) {
+        if (g_osal_free_msg)
+            g_osal_free_msg(qid, msg);
+        return -1;
+    }
+    return 0;
 }
 
 int a7r3_input_take_ext_dismiss(unsigned *out_code, unsigned *out_status)
