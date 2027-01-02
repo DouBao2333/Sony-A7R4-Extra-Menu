@@ -4,11 +4,112 @@
 
 An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware 1.20)**, built on [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) and [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE).
 
-> **Safety First**: All extension code runs strictly in volatile RAM (`/tmp_bt` tmpfs) and temporary Wi-Fi configs reside in `/tmp/a7r4_net`, without flashing or modifying firmware partitions or NVRAM. Powering off returns the camera to 100% factory stock.
+> **Safety First**: All extension code runs strictly in volatile RAM (`/tmp_bt` tmpfs) and temporary Wi-Fi configs reside in `/tmp/a7r4_net`, without flashing or modifying firmware partitions or NVRAM. Powering off returns the camera to 100% factory stock with zero brick risk.
 
 ---
 
-## What's New in V3.3.0 (Latest)
+## 📖 Step-by-Step User Guide (Start Here)
+
+> **How It Works in One Sentence**: This project does **NOT** flash firmware. It loads the extension menu into your camera's temporary RAM over USB in 3–5 seconds. When you power off or swap batteries, the camera returns to 100% stock; just plug in your phone for 5 seconds next time—all your extension settings are automatically remembered.
+
+### 0. Check These 3 Things First
+1. **Camera Model & Firmware**: Strictly for **Sony A7R4 (`ILCE-7RM4`, NOT A7R4A)** on official **`Firmware Ver. 1.20`**.
+   - Check on camera: `MENU → Setup (Toolbox) → Version` → must show **`Body Ver. 1.20`**.
+2. **Battery ≥ 40%**.
+3. **Use a Data-Capable USB Cable**: A USB-C to USB-C data cable (for Android) or USB-A to USB-C data cable (for PC). *Charge-only cables will not detect the camera.*
+
+---
+
+### Step 1: One-Time Camera Setup
+1. Power on the camera, go to `MENU → Setup (Toolbox) → USB Connection`, and set it to **`Mass Storage`**.
+2. Exit the menu and leave the camera powered on.
+
+---
+
+### Step 2: Inject the Extra Menu (Choose Option A or B)
+
+#### Option A: Rootless Android Phone Injection (Recommended · No PC · 5 Seconds)
+1. **Install the App**: Go to [**Releases**](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases), download **`A7R4-Injector-V3.3.0.apk`**, and install it on your Android phone.
+2. **Enable OTG (if needed)**: On Xiaomi / OPPO / vivo / OnePlus phones, search **`OTG`** in Android Settings and turn it on if the camera is not detected.
+3. **Connect**: Plug your Android phone into the A7R4 with a USB-C data cable while the camera is turned on.
+4. **One-Tap Inject**:
+   - Open **A7R4 注入器 V3.3.0** and tap **Allow / OK** on the USB permission popup;
+   - Tap the green **Inject** button;
+   - *The camera switches into Service Mode midway and triggers a **second** USB permission popup—tap **OK** again*;
+   - After 3–5 seconds, once the log shows success, **unplug the cable**.
+5. **Done!**: Press `MENU` on the camera and scroll all the way right to find the new **7th green tab (Extra Menu, 9 pages)**.
+
+#### Option B: Windows PC USB Injection
+1. **Download & Install Python Dependencies**: Download/clone this repo (Python 3.10+ required) and run:
+   ```powershell
+   python -m pip install -r requirements.txt
+   ```
+2. **One-Time WinUSB Driver Setup (First Time Only)**:
+   - Open [Zadig](https://zadig.akeo.ie/) → `Options → List All Devices`;
+   - Connect the powered-on A7R4, select **`ILCE-7RM4`** (`054C:0CCA`), choose **`WinUSB`**, and click **`Replace Driver`**;
+   - On the first injection, the camera switches to `Sony USB Device` (`054C:0336`)—replace its driver with **`WinUSB`** in Zadig as well.
+   - *Note: With WinUSB installed, Windows won't mount the camera as a USB drive; use a card reader or Page 6's 5GHz Wi-Fi Gallery to transfer photos.*
+3. **Inject**: Double-click **`A7R4_Push_Win.bat`** (or run `python push_a7r4.py`), then unplug once finished.
+
+---
+
+### Step 3: Copy Film LUTs / AI Models / Shutter Sounds to SD Card (Optional, Recommended)
+
+Basic features work out of the box (the APK bundles 38 fallback film LUTs and 1 built-in aircraft AI model), and copying [`sd_pack/`](sd_pack/) to your SD card unlocks everything:
+
+Copy the three folders from [`sd_pack/`](sd_pack/) directly to the **root of your SD card** (**Slot 1 or Slot 2 both work**):
+
+```text
+SD Card Root/
+├── LUT/                  ← 38 Color-Calibrated Film LUTs (Fujifilm 15 + Kodak 13 + Classic 10)
+│   ├── Fujifilm_Pack.zplook
+│   ├── Kodak_Pack.zplook
+│   └── Classic_Films_Pack.zplook
+├── AI_MODELS/            ← 10 On-Camera INT8 AI Models (Birds / Aircraft / Wildlife / Vehicles)
+│   ├── 09_bird_eco80_fast.a7ai   (Fastest birding model)
+│   ├── 08_bird_fast_v2.a7ai      (Balanced high-recall birding)
+│   └── ...
+└── SHUTTER_SFX/          ← Custom mechanical/fun shutter .wav files
+```
+
+> Insert the SD card back into the camera and tap **Refresh** on the corresponding Extra Menu page.
+
+---
+
+### Step 4: Quick Guide to All 9 Pages of the Extra Menu
+
+Press `MENU` and navigate to Tab 7 (**Extra Menu**):
+
+| Page | Feature | How to Use |
+| :---: | :--- | :--- |
+| **Page 1** | Core Toggles & Playback AF Point | Enable **EV Dial Lock**, **Playback AF Focus Reticle** (shows where AF locked in playback; auto-hides when zoomed), **Menu Touch**, and **Shutter SFX On/Volume**. |
+| **Page 2** | Shutter SFX / Aspect Mask / Reset | Pick & preview custom shutter sounds; enable **2.35:1 / 16:9 / 4:3 / 1:1 frame masks**; one-tap **Reset All Settings** at the bottom. |
+| **Page 3** | In-Camera Film LUTs | Turn **LUT On** → **Select LUT Pack** (Fujifilm / Kodak / Classic) → **Select LUT** for live view & direct JPEG output. |
+| **Page 4** | Live LUT Fine-Tuning | Adjust **Strength, Contrast, Saturation, Fade, Highlights, and Shadows** in real time. |
+| **Page 5** | Focus Bracketing | Set shot count, step size, and direction → **Start** to auto-shoot focus stacks for macro/landscape. |
+| **Page 6** | **5GHz QR Wi-Fi Photo Gallery** | Select **`On (5GHz First)`** to show dual QR codes:<br>① Scan the **left QR** with your phone to join the camera's Wi-Fi (your phone keeps cellular 5G internet active!);<br>② Scan the **right QR** to open the web gallery and download full-res JPG / ARW / 4K MP4 or multi-select `.zip`;<br>③ Press `MENU` or Arrow keys to hide the QR overlay while transfers continue in the background. Switch to `2.4GHz` if needed. |
+| **Page 7** | **On-Camera INT8 AI Tracking** | After copying `/AI_MODELS/`, select a model (for birds: **`09_bird_eco80_fast.a7ai`** or **`08_bird_fast_v2.a7ai`** with **Full-Frame Fast** mode) and turn it on for live detection boxes + automatic Sony Real-Time Tracking. |
+| **Page 8** | **In-Camera Double Exposure** | ① Set file format to **JPEG** or **RAW+JPEG** (RAW-only won't trigger);<br>② Pick blend mode / shot count / ghost opacity → tap **Start**, then **press `MENU` to return to live view**;<br>③ Press the shutter manually for Shot 1 (ghost overlay appears after ~1s);<br>④ Shoot the remaining frames to auto-composite and **overwrite the last JPEG**;<br>⑤ Continuous mode stays armed for the next group—return to Page 8 and tap **Stop Double Exposure** when finished. |
+| **Page 9** | **Timed Bulb + 14-bit Long-Exp RAW** | Set mode dial to **M** and shutter speed to **`BULB`**. Pick a duration on Page 9, press the shutter once and release—exposure stops automatically (press again to stop early). Toggle **Long-Exp 14-bit RAW** (use Uncompressed RAW, Silent Shooting Off, Long Exp. NR Off). |
+
+---
+
+### Step 5: FAQ
+
+- **Q1: Why did Tab 7 disappear after turning the camera off?**
+  - **Completely normal!** Pure-RAM execution never modifies camera firmware. Just reconnect your phone and tap Inject (5 seconds)—all your saved settings automatically reload. *(Sleep/standby keeps the menu active; only full power-off or battery removal clears RAM.)*
+- **Q2: My Android phone doesn't detect the camera.**
+  - Check: ① Camera `USB Connection` is set to **`Mass Storage`**; ② Use a data-capable USB cable (not charge-only); ③ Enable **`OTG`** in Android Settings.
+- **Q3: Is this safe? Can it brick my camera?**
+  - Zero firmware or bootloader writes. Pulling the battery restores 100% factory state.
+- **Q4: Does this work on A7R4A (`ILCE-7RM4A`) or other firmware versions?**
+  - **No.** Memory offsets are strictly for **`ILCE-7RM4` FW 1.20**.
+
+---
+
+## Changelog & Technical Highlights
+
+### What's New in V3.3.0 (Latest)
 
 Integrated upstream [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) v73 modules, expanding Tab 7 to **9 pages** with `/log/a7r4_cfg.bin` v4 auto-persistence (backward-compatible with v2/v3):
 
@@ -101,23 +202,15 @@ Integrated upstream [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-A
 
 ---
 
-## Quick Start
+## Advanced Usage & Building from Source
 
-### Prerequisites
-- Camera: **Sony A7R4 (`ILCE-7RM4`, NOT A7R4A)** on official **Firmware 1.20**.
-- Camera USB mode: `MENU → Setup → USB Connection → Mass Storage`, battery ≥ 40%.
+### Convert S-Log3 `.cube` to In-Camera `.zplook`
+```powershell
+python tools/cube_to_zplook.py --cine SL3SG3C.cube --sg3 SL3SG3.cube --name My709 --out sd_pack/LUT/My709.zplook
+```
+Copy the generated `.zplook` file to `/LUT/` on your SD card and refresh on Page 3.
 
-### Option A: Rootless Android Injection (Recommended)
-1. Download **`A7R4-Injector-V3.3.0.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
-2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.3.0**, tap **Inject**, approve the USB prompts, and unplug once finished.
-3. Open `MENU` → Tab 7 (**Extra Menu**, 9 pages) → **Page 6** (5GHz QR Wi-Fi Gallery), **Page 7** (INT8 AI Detection & Tracking), **Page 8** (Double Exposure), or **Page 9** (Timed Bulb & 14-bit Long-Exposure RAW).
-
-### Option B: Windows One-Click Injection
-1. Install Python 3.10+ dependencies: `python -m pip install -r requirements.txt`
-2. On first run, install **WinUSB** via [Zadig](https://zadig.akeo.ie/) for `054C:0CCA` and `054C:0336`.
-3. Double-click **`A7R4_Push_Win.bat`** (or run `python push_a7r4.py`).
-
-### Option C: Rebuild V3.1 `addon_a7r4_stage2.so` from Source
+### Rebuild V3.3.0 `addon_a7r4_stage2.so` from Source
 Place `libc-2.11.2.so`, `libdl-2.11.2.so`, and `libpthread-2.11.2.so` extracted from your own A7R4 FW 1.20 firmware into `fw_lib/`:
 ```powershell
 python -m pip install ziglang pyelftools
