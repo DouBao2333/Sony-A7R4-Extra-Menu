@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Cross-compile Sony A7R4 Extra Menu V3.2.2 addon_a7r4_stage2.so
-(full auto-persistence + Page 6 5GHz Wi-Fi Gallery + Page 7 Cortex-A5 INT8 AI Detection & Tracking)
+"""Cross-compile Sony A7R4 Extra Menu V3.2.3 addon_a7r4_stage2.so
+(full auto-persistence + Page 6 5GHz Wi-Fi Gallery + Page 7 Cortex-A5 INT8 AI + playback focus fixes)
 using ziglang cc + user-extracted camera /lib stubs + pyelftools strict validation.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ADDON = ROOT / "addon"
 SRC = ADDON / "src"
 FW_LIB = Path(os.environ.get("A7R4_FW_LIB", str(ROOT / "fw_lib")))
-OUT_SO = ROOT / "build_v3" / "addon_a7r4_stage2_v3.2.2.so"
+OUT_SO = ROOT / "build_v3" / "addon_a7r4_stage2_v3.2.3.so"
 
 SRCS = [
     SRC / "core" / "a7r3_sys.c",
@@ -164,7 +164,7 @@ def main() -> int:
         *[str(s.relative_to(ROOT)) for s in SRCS],
         str(ai_obj.relative_to(ROOT)),
     ]
-    print("[*] Linking V3.2.2 addon_a7r4_stage2.so with ziglang cc ...")
+    print("[*] Linking V3.2.3 addon_a7r4_stage2.so with ziglang cc ...")
     r = subprocess.run(cmd, cwd=str(ROOT))
     if r.returncode != 0:
         return r.returncode
@@ -175,7 +175,7 @@ def main() -> int:
 
     shutil.copyfile(OUT_SO, ROOT / "toolkit" / "build" / "addon_a7r4_stage2.so")
     shutil.copyfile(OUT_SO, ROOT / "android_app" / "assets" / "addon_a7r4_stage2.so")
-    print("[+] Deployed V3.2.2 addon_a7r4_stage2.so -> toolkit/build & android_app/assets!")
+    print("[+] Deployed V3.2.3 addon_a7r4_stage2.so -> toolkit/build & android_app/assets!")
     return 0
 
 

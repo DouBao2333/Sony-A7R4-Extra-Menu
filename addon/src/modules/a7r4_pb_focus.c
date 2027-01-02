@@ -486,6 +486,14 @@ void a7r4_pb_focus_on_vspb(int kind, void *self)
     }
 }
 
+void a7r4_pb_focus_on_zoom(int entering)
+{
+    if (!g_pb_installed)
+        return;
+    if (entering)
+        a7r4_fb_pb_box_hide();
+}
+
 void a7r3_pb_focus_on_disp_mode(int mode)
 {
     g_pb_disp_mode = mode;

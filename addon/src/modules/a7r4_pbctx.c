@@ -32,10 +32,29 @@
 #define VU2_VSPB_EV_REAL        0x0024e6b9UL
 #define VU2_VSPB_ACT_REAL       0x00250c19UL
 
+/* Verified A7R4 v1.20 viewUnified2.so ViewZoomPb vtable (0x00a5ea18, view ID 0x25) */
+#define VU2_VZPB_SLOT_DTOR1     0x00a5ea18UL
+#define VU2_VZPB_SLOT_DTOR2     0x00a5ea1cUL
+#define VU2_VZPB_SLOT_START     0x00a5eac8UL
+#define VU2_VZPB_SLOT_OPEN      0x00a5eaccUL
+#define VU2_VZPB_SLOT_CLOSE     0x00a5ead0UL
+#define VU2_VZPB_SLOT_EXIT      0x00a5eae0UL
+#define VU2_VZPB_SLOT_EV        0x00a5eb10UL
+#define VU2_VZPB_SLOT_ACT       0x00a5eb1cUL
+#define VU2_VZPB_DTOR1_REAL     0x0074e001UL
+#define VU2_VZPB_DTOR2_REAL     0x0074e035UL
+#define VU2_VZPB_START_REAL     0x0074e04fUL
+#define VU2_VZPB_OPEN_REAL      0x0074e0bfUL
+#define VU2_VZPB_CLOSE_REAL     0x00753439UL
+#define VU2_VZPB_EXIT_REAL      0x0074e0d5UL
+#define VU2_VZPB_EV_REAL        0x0075454dUL
+#define VU2_VZPB_ACT_REAL       0x00755171UL
+
 #define LIBOBJ_PLAY_SINGLE_GOT  0x013a0518UL
 #define MPR_PLAY_SINGLE_REAL    0x008cf0a5UL
 
 #define PB_CLEAR_GRACE_MS       600u
+#define VZPB_CLEAR_GRACE_MS     250u
 
 typedef void *(*vspb_dtor_fn)(void *self);
 typedef int (*vspb_open_close_fn)(void *self, unsigned a1, unsigned a2, unsigned a3);
@@ -52,11 +71,25 @@ struct ctx_slot {
     unsigned long real;
 };
 static struct ctx_slot g_sl_d1, g_sl_d2, g_sl_open, g_sl_close, g_sl_exit, g_sl_ev, g_sl_act;
+static struct ctx_slot g_zsl_d1, g_zsl_d2, g_zsl_start, g_zsl_open, g_zsl_close, g_zsl_exit, g_zsl_ev, g_zsl_act;
 static vspb_ev_fn g_real_ev, g_real_act;
 static volatile unsigned g_ev_hits, g_act_hits, g_open_hits, g_close_hits;
 static vspb_dtor_fn g_real_d1, g_real_d2;
 static vspb_open_close_fn g_real_open, g_real_close;
 static vspb_exit_fn g_real_exit;
+
+static vspb_dtor_fn g_real_z_d1, g_real_z_d2;
+static vspb_exit_fn g_real_z_start, g_real_z_exit;
+static vspb_open_close_fn g_real_z_open, g_real_z_close;
+static vspb_ev_fn g_real_z_ev, g_real_z_act;
+static volatile int g_vzpb_hooked;
+static volatile int g_vzpb_active;
+static volatile unsigned g_vzpb_ev_seq;
+static volatile unsigned g_vzpb_pending;
+static volatile unsigned g_vzpb_pending_seq;
+static volatile unsigned g_vzpb_pending_ms;
+static int g_vzpb_last_logged = -1;
+
 static volatile int g_in_pb;
 static volatile int g_ctx_installed;
 static void *g_active_self;
@@ -136,6 +169,117 @@ static int ctx_act_hook(void *self, unsigned a1, unsigned a2, unsigned a3)
     }
 }
 
+static int resolve_in_zoom(void)
+{
+    if (!g_vzpb_active)
+        return 0;
+    if (g_vzpb_pending) {
+        unsigned now = a7r3_now_ms();
+        if (g_vzpb_pending_seq == g_vzpb_ev_seq &&
+            (unsigned)(now - g_vzpb_pending_ms) >= VZPB_CLEAR_GRACE_MS) {
+            g_vzpb_active = 0;
+            g_vzpb_pending = 0u;
+            g_enl = 0;
+            a7r3_dsb();
+            if (g_vzpb_last_logged != 0) {
+                g_vzpb_last_logged = 0;
+                a7r3_log_hex("A7R4_VZPB_STATE=", 0UL);
+            }
+        }
+    }
+    return g_vzpb_active;
+}
+
+static void vzpb_mark_enter(void)
+{
+    int was = g_vzpb_active;
+    g_vzpb_pending = 0u;
+    g_vzpb_ev_seq++;
+    g_vzpb_active = 1;
+    g_enl = 1;
+    g_in_pb = 1;
+    g_pending = 0u;
+    g_ev_seq++;
+    a7r3_dsb();
+    a7r4_pb_focus_on_zoom(1);
+    if (!was && g_vzpb_last_logged != 1) {
+        g_vzpb_last_logged = 1;
+        a7r3_log_hex("A7R4_VZPB_STATE=", 1UL);
+    }
+}
+
+static void vzpb_mark_exit_now(void)
+{
+    g_vzpb_pending = 0u;
+    g_vzpb_ev_seq++;
+    g_vzpb_active = 0;
+    g_enl = 0;
+    a7r3_dsb();
+    if (g_vzpb_last_logged != 0) {
+        g_vzpb_last_logged = 0;
+        a7r3_log_hex("A7R4_VZPB_STATE=", 0UL);
+    }
+}
+
+__attribute__((noinline))
+static int vzpb_start_hook(void *self)
+{
+    vzpb_mark_enter();
+    return g_real_z_start(self);
+}
+
+__attribute__((noinline))
+static int vzpb_open_hook(void *self, unsigned a1, unsigned a2, unsigned a3)
+{
+    vzpb_mark_enter();
+    return g_real_z_open(self, a1, a2, a3);
+}
+
+__attribute__((noinline))
+static int vzpb_close_hook(void *self, unsigned a1, unsigned a2, unsigned a3)
+{
+    g_vzpb_pending = 1u;
+    g_vzpb_pending_seq = g_vzpb_ev_seq;
+    g_vzpb_pending_ms = a7r3_now_ms();
+    a7r3_dsb();
+    return g_real_z_close(self, a1, a2, a3);
+}
+
+__attribute__((noinline))
+static int vzpb_exit_hook(void *self)
+{
+    vzpb_mark_exit_now();
+    return g_real_z_exit(self);
+}
+
+__attribute__((noinline))
+static void *vzpb_dtor1_hook(void *self)
+{
+    vzpb_mark_exit_now();
+    return g_real_z_d1(self);
+}
+
+__attribute__((noinline))
+static void *vzpb_dtor2_hook(void *self)
+{
+    vzpb_mark_exit_now();
+    return g_real_z_d2(self);
+}
+
+__attribute__((noinline))
+static int vzpb_ev_hook(void *self, unsigned a1, unsigned a2, unsigned a3)
+{
+    vzpb_mark_enter();
+    return g_real_z_ev(self, a1, a2, a3);
+}
+
+__attribute__((noinline))
+static int vzpb_act_hook(void *self, unsigned a1, unsigned a2, unsigned a3)
+{
+    vzpb_mark_enter();
+    return g_real_z_act(self, a1, a2, a3);
+}
+
 __attribute__((noinline))
 static int ctx_play_single_hook(void *self, unsigned long media,
                                 unsigned e0, unsigned e1, unsigned e2, unsigned e3,
@@ -148,7 +292,8 @@ static int ctx_play_single_hook(void *self, unsigned long media,
     }
     g_ps_hits++;
     g_in_pb = 1;
-    g_enl = 0;
+    if (!resolve_in_zoom())
+        g_enl = 0;
     g_pending = 0;
     g_ev_seq++;
     a7r3_dsb();
@@ -303,8 +448,39 @@ int a7r4_pbctx_install(void)
         }
     }
 
+    /* optional: hook ViewZoomPb vtable to detect real playback zoom/enlarge
+     * regardless of whether entered by physical button, dial, or touch pinch. */
+    if (hook_one(&g_zsl_d1, vu2, VU2_VZPB_SLOT_DTOR1, VU2_VZPB_DTOR1_REAL, (void *)&vzpb_dtor1_hook) == 0 &&
+        hook_one(&g_zsl_d2, vu2, VU2_VZPB_SLOT_DTOR2, VU2_VZPB_DTOR2_REAL, (void *)&vzpb_dtor2_hook) == 0 &&
+        hook_one(&g_zsl_start, vu2, VU2_VZPB_SLOT_START, VU2_VZPB_START_REAL, (void *)&vzpb_start_hook) == 0 &&
+        hook_one(&g_zsl_open, vu2, VU2_VZPB_SLOT_OPEN, VU2_VZPB_OPEN_REAL, (void *)&vzpb_open_hook) == 0 &&
+        hook_one(&g_zsl_close, vu2, VU2_VZPB_SLOT_CLOSE, VU2_VZPB_CLOSE_REAL, (void *)&vzpb_close_hook) == 0 &&
+        hook_one(&g_zsl_exit, vu2, VU2_VZPB_SLOT_EXIT, VU2_VZPB_EXIT_REAL, (void *)&vzpb_exit_hook) == 0 &&
+        hook_one(&g_zsl_ev, vu2, VU2_VZPB_SLOT_EV, VU2_VZPB_EV_REAL, (void *)&vzpb_ev_hook) == 0 &&
+        hook_one(&g_zsl_act, vu2, VU2_VZPB_SLOT_ACT, VU2_VZPB_ACT_REAL, (void *)&vzpb_act_hook) == 0) {
+        g_real_z_d1 = (vspb_dtor_fn)(uintptr_t)g_zsl_d1.real;
+        g_real_z_d2 = (vspb_dtor_fn)(uintptr_t)g_zsl_d2.real;
+        g_real_z_start = (vspb_exit_fn)(uintptr_t)g_zsl_start.real;
+        g_real_z_open = (vspb_open_close_fn)(uintptr_t)g_zsl_open.real;
+        g_real_z_close = (vspb_open_close_fn)(uintptr_t)g_zsl_close.real;
+        g_real_z_exit = (vspb_exit_fn)(uintptr_t)g_zsl_exit.real;
+        g_real_z_ev = (vspb_ev_fn)(uintptr_t)g_zsl_ev.real;
+        g_real_z_act = (vspb_ev_fn)(uintptr_t)g_zsl_act.real;
+        g_vzpb_hooked = 1;
+        a7r3_log_hex("A7R4_VZPB_HOOK=", 1UL);
+    } else {
+        unhook_one(&g_zsl_d1); unhook_one(&g_zsl_d2); unhook_one(&g_zsl_start);
+        unhook_one(&g_zsl_open); unhook_one(&g_zsl_close); unhook_one(&g_zsl_exit);
+        unhook_one(&g_zsl_ev); unhook_one(&g_zsl_act);
+        g_vzpb_hooked = 0;
+        a7r3_log_hex("A7R4_VZPB_HOOK=", 0UL);
+    }
+
     g_in_pb = 0;
     g_enl = 0;
+    g_vzpb_active = 0;
+    g_vzpb_pending = 0u;
+    g_vzpb_last_logged = -1;
     g_pending = 0u;
     g_active_self = NULL;
     g_ctx_installed = 1;
@@ -317,6 +493,9 @@ void a7r4_pbctx_remove(void)
     if (!g_ctx_installed)
         return;
     g_in_pb = 0;
+    g_vzpb_active = 0;
+    g_vzpb_pending = 0u;
+    g_enl = 0;
     if (g_play_slot_addr) {
         volatile unsigned long *ps = (volatile unsigned long *)g_play_slot_addr;
         if (a7r3_pm_writable((const void *)ps, 4u) && g_orig_play_val) {
@@ -324,6 +503,12 @@ void a7r4_pbctx_remove(void)
             a7r3_dsb();
         }
         g_play_slot_addr = 0UL;
+    }
+    if (g_vzpb_hooked) {
+        unhook_one(&g_zsl_d1); unhook_one(&g_zsl_d2); unhook_one(&g_zsl_start);
+        unhook_one(&g_zsl_open); unhook_one(&g_zsl_close); unhook_one(&g_zsl_exit);
+        unhook_one(&g_zsl_ev); unhook_one(&g_zsl_act);
+        g_vzpb_hooked = 0;
     }
     unhook_one(&g_sl_d1); unhook_one(&g_sl_d2); unhook_one(&g_sl_open);
     unhook_one(&g_sl_close); unhook_one(&g_sl_exit);
@@ -358,6 +543,8 @@ int a7r3_pb_focus_in_playback(void)
 
 int a7r3_pb_focus_in_enlarge(void)
 {
+    if (resolve_in_zoom())
+        return 1;
     return (resolve_in_pb() && g_enl) ? 1 : 0;
 }
 

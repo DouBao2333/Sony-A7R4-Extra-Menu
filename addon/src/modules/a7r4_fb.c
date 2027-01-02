@@ -298,10 +298,18 @@ static void pb_fill_rect_list(int x0, int y0, int w, int h, uint16_t color)
             pb_set_px(x0 + dx, y0 + dy, color);
 }
 
+#define PB_COL_FG A7R4_RGBA4444(2, 15, 4, 15)
+#define PB_COL_BG A7R4_RGBA4444(0, 0, 0, 14)
+
+static inline int pb_is_reticle_color(uint16_t c)
+{
+    return (c == PB_COL_FG || c == PB_COL_BG);
+}
+
 static void pb_build_reticle(int cx, int cy, int hw, int hh, int style)
 {
-    uint16_t col_fg = A7R4_RGBA4444(2, 15, 4, 15);
-    uint16_t col_bg = A7R4_RGBA4444(0, 0, 0, 14);
+    uint16_t col_fg = PB_COL_FG;
+    uint16_t col_bg = PB_COL_BG;
     int x0 = cx - hw, y0 = cy - hh;
     int x1 = cx + hw, y1 = cy + hh;
     int arm = 9;
@@ -352,13 +360,15 @@ static void pb_build_reticle(int cx, int cy, int hw, int hh, int style)
 static void pb_stamp_pixels(int refresh_orig)
 {
     unsigned i, n = g_pb_px_cnt;
+    int wrote = 0;
     if (!g_fb_ok || !n)
         return;
     for (i = 0u; i < n; i++) {
         unsigned x, y, off;
         uint16_t cur, curb, drawn;
-        if ((i & 63u) == 0u && g_pb_stamp_abort) {
-            a7r3_dsb();
+        if ((i & 31u) == 0u && g_pb_stamp_abort) {
+            if (wrote)
+                a7r3_dsb();
             return;
         }
         x = g_pb_px[i].x;
@@ -368,15 +378,26 @@ static void pb_stamp_pixels(int refresh_orig)
         curb = g_flip_vb[off];
         drawn = g_pb_px[i].drawn;
         if (refresh_orig) {
-            if (curb != drawn)
+            /* Never latch our own reticle colors as background orig, so a
+             * partial GPU blit or dial redraw cannot leave ghost color blocks. */
+            if (curb != drawn && !pb_is_reticle_color(curb))
                 g_pb_px[i].orig = curb;
-            else if (cur != drawn)
+            else if (cur != drawn && !pb_is_reticle_color(cur))
                 g_pb_px[i].orig = cur;
         }
-        g_flip_va[off] = drawn;
-        g_flip_vb[off] = drawn;
+        /* Dirty-write only: zero uncached writes when buffers are already
+         * intact, while immediately healing any single clipped pixel. */
+        if (cur != drawn) {
+            g_flip_va[off] = drawn;
+            wrote = 1;
+        }
+        if (curb != drawn) {
+            g_flip_vb[off] = drawn;
+            wrote = 1;
+        }
     }
-    a7r3_dsb();
+    if (wrote)
+        a7r3_dsb();
 }
 
 static int pb_px_nibble_close(uint16_t a, uint16_t b, int tol)
@@ -395,37 +416,32 @@ static int pb_px_nibble_close(uint16_t a, uint16_t b, int tol)
 static int pb_box_sample_state(void)
 {
     unsigned n = g_pb_px_cnt;
-    unsigned off0, off1;
-    uint16_t d0, d1, o0, o1;
+    unsigned k;
     int intact = 1, overlay = 0, restored = 0;
-    int buf;
 
     if (!g_fb_ok || !g_pb_box_active || n == 0u)
         return 0;
-    off0 = (unsigned)g_pb_px[0].y * A7R4_FB_W + (unsigned)g_pb_px[0].x;
-    off1 = (unsigned)g_pb_px[n - 1u].y * A7R4_FB_W + (unsigned)g_pb_px[n - 1u].x;
-    d0 = g_pb_px[0].drawn;
-    d1 = g_pb_px[n - 1u].drawn;
-    o0 = g_pb_px[0].orig;
-    o1 = g_pb_px[n - 1u].orig;
-
-    for (buf = 0; buf < 2; buf++) {
-        uint16_t c0, c1;
-        if (buf == 0) {
-            c0 = g_flip_va[off0];
-            c1 = g_flip_va[off1];
-        } else {
-            c0 = g_flip_vb[off0];
-            c1 = g_flip_vb[off1];
+    for (k = 0u; k <= 8u; k++) {
+        unsigned idx = (k == 8u) ? (n - 1u) : ((k * (n - 1u)) >> 3);
+        unsigned off = (unsigned)g_pb_px[idx].y * A7R4_FB_W + (unsigned)g_pb_px[idx].x;
+        uint16_t d = g_pb_px[idx].drawn;
+        uint16_t o = g_pb_px[idx].orig;
+        uint16_t ca = g_flip_va[off];
+        uint16_t cb = g_flip_vb[off];
+        if (ca != d) {
+            intact = 0;
+            if (pb_px_nibble_close(ca, o, 1))
+                restored = 1;
+            else
+                overlay = 1;
         }
-        if (c0 == d0 && c1 == d1)
-            continue;
-        intact = 0;
-        if (pb_px_nibble_close(c0, o0, 1) && pb_px_nibble_close(c1, o1, 1)) {
-            restored = 1;
-            continue;
+        if (cb != d) {
+            intact = 0;
+            if (pb_px_nibble_close(cb, o, 1))
+                restored = 1;
+            else
+                overlay = 1;
         }
-        overlay = 1;
     }
     if (intact)
         return 1;
@@ -576,13 +592,13 @@ void a7r4_fb_pb_box_show(int cx, int cy, int half_w, int half_h, int style)
         int st = pb_box_sample_state();
         if (pb_suppress_hold(st))
             return;
-        if (st == 1)
-            return;
         g_pb_updating = 1;
         a7r3_dsb();
-        for (spin = 0; spin < 20 && g_pb_in_ioctl; spin++)
+        for (spin = 0; spin < 40 && g_pb_in_ioctl; spin++)
             a7r3_nanosleep_ms(1u);
-        pb_stamp_pixels(1);
+        /* Refresh orig only when buffer genuinely changed; when st == 1 still
+         * run dirty-write-only repair to catch any non-sampled clipped pixel. */
+        pb_stamp_pixels(st == 2 || st == 3);
         g_pb_updating = 0;
         a7r3_dsb();
         return;

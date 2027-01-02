@@ -7,5 +7,7 @@ void *a7r4_pb_focus_inject_exif(void *exif_buf);
 void  a7r4_pb_focus_on_play_single(void);
 /* kind: 1 = open, 2 = ev/act, 3 = exit/dtor, 4 = close */
 void  a7r4_pb_focus_on_vspb(int kind, void *self);
+/* entering: 1 = ViewZoomPb active (hide focus reticle immediately), 0 = exited */
+void  a7r4_pb_focus_on_zoom(int entering);
 
 #endif

@@ -1,6 +1,6 @@
 [简体中文](README.md) | **English**
 
-# Sony A7R4 Extra Menu Enhanced · V3.2.2 (On-Camera INT8 AI Tracking + 5GHz QR Gallery + 38 Calibrated Film LUTs)
+# Sony A7R4 Extra Menu Enhanced · V3.2.3 (On-Camera INT8 AI Tracking + 5GHz QR Gallery + 38 Calibrated Film LUTs)
 
 An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware 1.20)**, built on [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) and [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE).
 
@@ -8,7 +8,16 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 
 ---
 
-## What's New in V3.2.2 (Latest)
+## What's New in V3.2.3 (Latest)
+
+- **Fixed Playback AF Focus Reticle Remaining Visible While Zoomed** ([`a7r4_pbctx.c`](addon/src/modules/a7r4_pbctx.c) · [`a7r4_pb_focus.c`](addon/src/modules/a7r4_pb_focus.c)):
+  - Hooked `viewUnified2.so`'s `ViewZoomPb` vtable (view ID `0x25`) so playback zoom entered via physical button, dial, or touch pinch immediately hides the focus reticle, keeps it hidden while panning or switching photos in zoom mode, and restores it automatically upon exiting zoom.
+- **Fixed Single-Photo Dial-Turn Color-Block Artifacts & Reticle Clipping** ([`a7r4_fb.c`](addon/src/modules/a7r4_fb.c)):
+  - Expanded integrity sampling from 2 endpoints to 9 evenly-spaced points, switched stamping to dirty-write-only (zero uncached writes when intact, instant single-pixel self-healing), and prevented reticle colors from poisoning the saved `orig` background pixels.
+
+---
+
+## V3.2.2 On-Camera INT8 AI Detection & Tracking (Page 7)
 
 - **New Page 7: On-Camera Pure-RAM INT8 AI Detection & Real-Time Tracking** ([`a7r4_tiny_ai.c`](addon/src/modules/a7r4_tiny_ai.c), ported & optimized from [BlackMaple1203/A7R4-Enhanced](https://github.com/BlackMaple1203/A7R4-Enhanced)):
   - **Zero Kernel Module, Pure RAM**: Reads Sony ISP live-view pyramid buffers directly from `/proc/udm/dmm_units` (hardware `L1 320×213` for full-frame + `L0 640×426` for SAHI 2×/2.5× crops), runs 3-core parallel INT8 inference with live OSD reticle & automatic Sony Real-Time Tracking (`doTrackingOn`), coexisting cleanly with the Page 6 QR card.
@@ -61,10 +70,10 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 
 ---
 
-## Core Features (V2.0 + V3.2.2)
+## Core Features (V2.0 + V3.2.3)
 
 - **Full Settings Auto-Persistence (v3)** ([`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)): Persists Pages 1–5 + Page 7 AI settings with magic header + FNV-1a checksum to isolated `/log/a7r4_cfg.bin` (backward-compatible with v2; survives battery swaps, reboots, and SD formatting).
-- **Rootless Native Android USB-OTG Injector V3.2.2** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.2.2 `.so` and 38 color-calibrated film simulation LUTs.
+- **Rootless Native Android USB-OTG Injector V3.2.3** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.2.3 `.so` and 38 color-calibrated film simulation LUTs.
 - **Windows Compatibility Fixes**: Auto-loads `libusb-package` DLL, handles `CreateFile` permission errors, and fixes multi-MB `PID 0x0336` USB ZLP framing.
 - **Full Companion Toolchain** ([`tools/`](tools/) & [`sd_pack/`](sd_pack/)): Read-only NVRAM & `/dev/nflasha*` flash backup scripts, S-Log3 `.cube` → `.zplook` direct-out converter, 16-look film LUT generator, and 8 synthesized mechanical shutter WAVs.
 
@@ -77,8 +86,8 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 - Camera USB mode: `MENU → Setup → USB Connection → Mass Storage`, battery ≥ 40%.
 
 ### Option A: Rootless Android Injection (Recommended)
-1. Download **`A7R4-Injector-V3.2.2.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
-2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.2.2**, tap **Inject**, approve the USB prompts, and unplug once finished.
+1. Download **`A7R4-Injector-V3.2.3.apk`** from [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) (or build locally with `python android_app/build_apk.py`).
+2. Connect your phone and A7R4 via USB-C data cable, open **A7R4 注入器 V3.2.3**, tap **Inject**, approve the USB prompts, and unplug once finished.
 3. Open `MENU` → Tab 7 (**Extra Menu**) → **Page 6** (5GHz QR Wi-Fi Gallery) or **Page 7** (INT8 AI Detection & Tracking; copy `sd_pack/AI_MODELS/` to SD root `/AI_MODELS/`).
 
 ### Option B: Windows One-Click Injection

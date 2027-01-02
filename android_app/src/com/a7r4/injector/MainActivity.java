@@ -64,7 +64,7 @@ public final class MainActivity extends Activity {
     private volatile boolean justSwitchedFromMsc = false;
     private volatile int pendingAction = 0; // 1=inject, 2=readLog, 3=clearCfg
     private byte[] customSoBytes = null;
-    private String customSoName = "内置 V3.2.2（鸟类提速校准 AI + 5GHz 快传 + 38 款胶片）";
+    private String customSoName = "内置 V3.2.3（修复回放焦点花屏/残缺与放大残留）";
 
     private final BroadcastReceiver usbReceiver = new UsbReceiver(this);
 
@@ -226,7 +226,7 @@ public final class MainActivity extends Activity {
         root.setFitsSystemWindows(true);
 
         TextView title = new TextView(this);
-        title.setText("A7R4 拓展菜单 · 随身注入器 V3.2.2");
+        title.setText("A7R4 拓展菜单 · 随身注入器 V3.2.3");
         title.setTextColor(Color.WHITE);
         title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -450,7 +450,7 @@ public final class MainActivity extends Activity {
             btnPickSo.setEnabled(!b);
             btnReadLog.setEnabled(!b);
             btnClearCfg.setEnabled(!b);
-            btnInject.setText(b ? "正在执行，请勿拔线..." : "一键注入 A7R4 拓展菜单 (V3.2.2)");
+            btnInject.setText(b ? "正在执行，请勿拔线..." : "一键注入 A7R4 拓展菜单 (V3.2.3)");
         });
     }
 

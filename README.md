@@ -1,6 +1,6 @@
 **简体中文** | [English](README_EN.md)
 
-# Sony A7R4 拓展菜单增强版 · V3.2.2（机内 INT8 AI 识别追焦 + 5GHz 扫码快传 + 38 款原生校准胶片）
+# Sony A7R4 拓展菜单增强版 · V3.2.3（机内 INT8 AI 识别追焦 + 5GHz 扫码快传 + 38 款原生校准胶片）
 
 基于 [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) 与 [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 打造的 **Sony A7R4（`ILCE-7RM4`，固件 FW 1.20）** 纯 RAM 扩展菜单增强套件。
 
@@ -8,7 +8,16 @@
 
 ---
 
-## V3.2.2 新增第 7 页「机内 INT8 AI 目标识别与追焦」+ 鸟类提速校准（最新）
+## V3.2.3 相册回放对焦点显示稳定性修复（最新）
+
+- **修复回放放大查看时焦点框残留问题**（[`a7r4_pbctx.c`](addon/src/modules/a7r4_pbctx.c) · [`a7r4_pb_focus.c`](addon/src/modules/a7r4_pb_focus.c)）：
+  - 挂钩 `viewUnified2.so` 的 `ViewZoomPb` 虚表（view ID `0x25`），无论通过按键、拨轮还是触屏双指进入回放放大，焦点框均立即隐藏，放大平移或放大态切图不再停留于全图坐标；退出放大后自动恢复。
+- **修复单张照片转动波轮时小框花屏色块 / 大框图标残缺问题**（[`a7r4_fb.c`](addon/src/modules/a7r4_fb.c)）：
+  - 状态采样由首尾 2 点扩展为 9 点均匀采样；像素绘制改为按需脏写（无变化时 0 写入、单像素被擦立即修补），并在刷新背景缓存 `orig` 时过滤焦点框自身颜色，杜绝色块残影与局部缺角。
+
+---
+
+## V3.2.2 新增第 7 页「机内 INT8 AI 目标识别与追焦」+ 鸟类提速校准
 
 - **移植并深度优化机内纯内存 INT8 AI 目标检测与自动追焦**（[`a7r4_tiny_ai.c`](addon/src/modules/a7r4_tiny_ai.c)，源自 [BlackMaple1203/A7R4-Enhanced](https://github.com/BlackMaple1203/A7R4-Enhanced)）：
   - **纯内存、零内核模块**：直接读取 `/proc/udm/dmm_units` 索尼 ISP 原生取景帧（全图硬件 `L1 320×213` / SAHI `L0 640×426` 2×/2.5× 局部裁剪），3 核并行 INT8 推理，取景屏实时画框并自动联动索尼原厂实时追焦（`doTrackingOn`）；已与第 6 页 5GHz 快传二维码卡片互斥防重叠。
@@ -68,10 +77,10 @@
 
 ---
 
-## 完整特性一览（V2.0 + V3.2.2）
+## 完整特性一览（V2.0 + V3.2.3）
 
 - **全 7 页相机设置自动记忆**（[`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)）：自动持久化第 1–5 页与第 7 页 AI 全部开关、微调与所选模型至隔离日志分区 `/log/a7r4_cfg.bin`（带魔数与 FNV-1a 校验，兼容 v2），换电池/重启/格式化 SD 卡不丢失；支持相机内「恢复全部默认设置」或 Android App 一键「清除记忆」。
-- **原生 Android 免 Root 随身注入器 V3.2.2**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.2.2 `.so` 与 38 款原生校准胶片模拟 LUT 兜底包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 与 `A7R4_AI_*` 摘要）。
+- **原生 Android 免 Root 随身注入器 V3.2.3**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.2.3 `.so` 与 38 款原生校准胶片模拟 LUT 兜底包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 与 `A7R4_AI_*` 摘要）。
 - **Windows 实机兼容修复**：自动加载 `libusb-package`、兼容磁盘权限异常、修复 `PID 0x0336` 大文件 USB ZLP 拆包问题。
 - **全套工具链**（[`tools/`](tools/) & [`sd_pack/`](sd_pack/)）：只读 NVRAM/全分区备份工具（[`backup_camera.py`](tools/backup_camera.py) / [`dump_flash.py`](tools/dump_flash.py)）、S-Log3 `.cube` → 机内直出 `.zplook` 转换器（[`cube_to_zplook.py`](tools/cube_to_zplook.py)）、16 款胶片模拟 LUT 生成器与 8 款物理合成快门 WAV 生成器。
 
@@ -101,8 +110,8 @@
 - 相机设置：`MENU → 设置 → USB 连接` 设为 **大容量存储（Mass Storage）**，电量 ≥ 40%。
 
 ### 方式 A：Android 手机免 Root 随身注入（推荐）
-1. 前往 [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) 下载 **`A7R4-Injector-V3.2.2.apk`** 并安装到安卓手机（或本地执行 `python android_app/build_apk.py` 自行构建）。
-2. 双头 Type-C 数据线直连手机与相机 → 打开 **A7R4 注入器 V3.2.2** → 点击 **「一键注入 A7R4 拓展菜单 (V3.2.2)」** → 授予 USB 权限 → 3–5 秒注入完成。
+1. 前往 [Releases](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases) 下载 **`A7R4-Injector-V3.2.3.apk`** 并安装到安卓手机（或本地执行 `python android_app/build_apk.py` 自行构建）。
+2. 双头 Type-C 数据线直连手机与相机 → 打开 **A7R4 注入器 V3.2.3** → 点击 **「一键注入 A7R4 拓展菜单 (V3.2.3)」** → 授予 USB 权限 → 3–5 秒注入完成。
 3. 拔线按 `MENU` 翻到最右侧第 7 类 **「拓展菜单」**：
    - 第 1–5 页：自定义快门音、画幅遮罩、实时直出 LUT 与微调、焦点包围（全部自动记忆）；
    - **第 6 页「无线快传相册」**：开启 `开 (5GHz 优先)` → 手机先扫左码连 Wi-Fi、再扫右码打开网页相册极速下原图；
