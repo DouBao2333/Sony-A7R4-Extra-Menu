@@ -1,6 +1,6 @@
 **简体中文** | [English](README_EN.md)
 
-# Sony A7R4 拓展菜单增强版 · V3.3.0（双重曝光 + 定时B门/14位RAW + 机内AI + 5GHz快传 + 38款校准胶片）
+# Sony A7R4 拓展菜单增强版 · V3.3.1（双重曝光 + 定时B门/14位RAW + 机内AI + 5GHz快传 + 38款校准胶片）
 
 基于 [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) 与 [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 打造的 **Sony A7R4（`ILCE-7RM4`，固件 FW 1.20）** 纯 RAM 扩展菜单增强套件。
 
@@ -29,13 +29,13 @@
 ### 第 2 步：把拓展菜单注入相机（下面两种方式二选一）
 
 #### 方式 A：安卓手机随身注入（最推荐 · 免电脑 · 免 Root · 5 秒搞定）
-1. **下载安装 App**：打开本仓库右侧的 [**Releases 发布页**](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases)，下载最新版的 **`A7R4-Injector-V3.3.0.apk`** 并安装到安卓手机。
+1. **下载安装 App**：打开本仓库右侧的 [**Releases 发布页**](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases)，下载最新版的 **`A7R4-Injector-V3.3.1.apk`** 并安装到安卓手机。
 2. **打开手机 OTG（部分手机需要）**：小米 / OPPO / vivo / 一加等手机，如果插线没反应，请先到手机 `系统设置` 里搜索 **`OTG`** 并打开开关。
 3. **连线**：用双头 Type-C 数据线把手机和相机连起来（相机保持开机）。
 4. **一键注入**：
-   - 打开手机上的 **「A7R4 注入器 V3.3.0」**；
+   - 打开手机上的 **「A7R4 注入器 V3.3.1」**；
    - 手机弹出 USB 权限提示时，点 **「确定 / 允许」**；
-   - 点击绿色大按钮 **「一键注入 A7R4 拓展菜单 (V3.3.0)」**；
+   - 点击绿色大按钮 **「一键注入 A7R4 拓展菜单 (V3.3.1)」**；
    - *中途相机会自动切换一次 USB 模式，手机会**再弹出一次** USB 权限提示，继续点 **「确定」** 即可*；
    - 等待 3～5 秒，日志显示 **注入成功** 后，**直接拔掉数据线**！
 5. **验收**：按相机 `MENU` 键，一路向右翻到最右侧，就能看到多出来的 **第 7 个绿色方块标签页「拓展菜单」（共 9 页）**！
@@ -90,7 +90,7 @@ SD 卡根目录/
 | **第 5 页** | 焦点包围拍摄 | 拍微距/风光景深合成用：设好张数、步长、方向后点 **立即开始**，相机会自动连续拍完并逐步步进对焦。 |
 | **第 6 页** | **5GHz 扫码无线快传相册** | 选 **`开 (5GHz 优先)`** 屏幕会弹出两个二维码：<br>① 手机相机扫 **左码** 连上相机 Wi-Fi（连上后手机依然能用 5G 上网，不会断网）；<br>② 手机扫 **右码** 直接用浏览器打开相册，原速下载 JPG / RAW / 4K 视频，还能多选打包 ZIP；<br>③ 扫完按相机 `MENU` 或方向键即可收起二维码，后台继续传图；如遇老手机搜不到 5GHz，切 **`2.4GHz 兼容`** 即可。 |
 | **第 7 页** | **机内 AI 目标识别与追焦** | 拷入 `/AI_MODELS/` 后，选模型（打鸟强烈推荐 **`09_bird_eco80_fast.a7ai`** 或 **`08_bird_fast_v2.a7ai`**，巡检选 **`仅全图 (极速)`**），打开开关即可在屏幕实时画框并自动触发索尼原厂实时追焦。 |
-| **第 8 页** | **双重曝光（机内合成）** | ① 照片格式必须选 **JPEG** 或 **RAW+JPEG**（纯 RAW 不触发）；<br>② 选好混合模式/张数/残影后点 **立即开始**，然后**手动按 `MENU` 退回拍摄界面**；<br>③ 手动按快门拍第 1 张，1 秒后屏幕出现半透明残影供对齐；<br>④ 拍完剩余张数会自动合成并**覆盖最后一张 JPG**；<br>⑤ 拍完一组后仍处于连续模式，**不用时记得回第 8 页点「停止双重曝光」**。 |
+| **第 8 页** | **双重曝光（机内合成）** | ① 照片格式必须选 **JPEG** 或 **RAW+JPEG**（纯 RAW 不触发）；<br>② 顶部 **「双重曝光开关」** 默认关闭防误触，选 **`单次开启`**（拍完 1 组自动关闭，推荐）或 **`连续开启`**，再按 `MENU` 退回拍摄界面；<br>③ 手动按快门拍第 1 张，1 秒后屏幕出现半透明残影供对齐；<br>④ 拍完剩余张数会自动合成并**覆盖最后一张 JPG**；单次模式下自动恢复关闭，随时也可将开关切回 **`关闭`** 立即停止。 |
 | **第 9 页** | **定时 B 门 + 长曝 14-bit RAW** | 相机拨盘拧到 **M 档**、快门调到 **`BULB`**，在第 9 页设好秒数后按一次快门即可松手，到点自动结束（中途再按一次可提前停）；同时可开启 **长曝 14-bit RAW**（建议配未压缩 RAW、关静音拍摄和长曝降噪）。 |
 
 ---
@@ -110,7 +110,13 @@ SD 卡根目录/
 
 ## 更新日志与技术特性
 
-### V3.3.0 新增第 8 页「双重曝光」与第 9 页「定时 B 门 + 长曝 14-bit RAW」（最新）
+### V3.3.1 双重曝光新增独立启动开关与单次自动关闭（最新）
+- **独立启动开关防误触**（[`a7r4_double_exp.c`](addon/src/modules/a7r4_double_exp.c) · [`a7r3_native_tab7.c`](addon/src/modules/a7r3_native_tab7.c)）：
+  - 第 8 页重构为 **4 行**：顶部新增 **`双重曝光开关`**（`关闭` / `单次开启` / `连续开启`），取代旧版分离的「开始/停止」动作项；
+  - 默认永远为 **`关闭`**（开机不持久化开启态），彻底杜绝日常拍 JPG 误触发；
+  - 推荐的 **`单次开启`** 在拍完 1 组并合成后**自动切回「关闭」**，无需手动二次停止；拍到一半随时将开关切回 **`关闭`** 即可立刻停止并清残影（合成中则延迟至写完后安全关闭）。
+
+### V3.3.0 新增第 8 页「双重曝光」与第 9 页「定时 B 门 + 长曝 14-bit RAW」
 
 整合上游 [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) v73 稳定版模块，拓展菜单升级为 **9 页**，并将参数纳入 `/log/a7r4_cfg.bin` v4 自动记忆（向下兼容 v2/v3）：
 
@@ -202,10 +208,10 @@ SD 卡根目录/
 
 ---
 
-## 完整特性一览（V2.0 + V3.3.0）
+## 完整特性一览（V2.0 + V3.3.1）
 
 - **全 9 页相机设置自动记忆（v4）**（[`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)）：自动持久化第 1–5 页、第 7 页 AI、第 8 页双重曝光与第 9 页定时 B 门 / 14-bit RAW 全部设置至隔离日志分区 `/log/a7r4_cfg.bin`（带魔数与 FNV-1a 校验，兼容 v2/v3），换电池/重启/格式化 SD 卡不丢失；支持相机内「恢复全部默认设置」或 Android App 一键「清除记忆」。
-- **原生 Android 免 Root 随身注入器 V3.3.0**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.3.0 `.so` 与 38 款原生校准胶片模拟 LUT 兜底包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 与 `A7R4_AI_*` 摘要）。
+- **原生 Android 免 Root 随身注入器 V3.3.1**（[`android_app/`](android_app/)）：双头 Type-C 直连手机 **3–5 秒随身注入**，内置 V3.3.1 `.so` 与 38 款原生校准胶片模拟 LUT 兜底包、支持自定义 `.so` 与查看相机日志（含 `A7R4_WIFI_*` 与 `A7R4_AI_*` 摘要）。
 - **Windows 实机兼容修复**：自动加载 `libusb-package`、兼容磁盘权限异常、修复 `PID 0x0336` 大文件 USB ZLP 拆包问题。
 - **全套工具链**（[`tools/`](tools/) & [`sd_pack/`](sd_pack/)）：只读 NVRAM/全分区备份工具（[`backup_camera.py`](tools/backup_camera.py) / [`dump_flash.py`](tools/dump_flash.py)）、S-Log3 `.cube` → 机内直出 `.zplook` 转换器（[`cube_to_zplook.py`](tools/cube_to_zplook.py)）、16 款胶片模拟 LUT 生成器与 8 款物理合成快门 WAV 生成器。
 
@@ -215,10 +221,10 @@ SD 卡根目录/
 
 ```text
 .
-├── addon/                 # A7R4 扩展菜单 V3.3.0 C 源码（9 页全功能：LUT / AI / 5GHz 快传 / 双重曝光 / 定时 B 门）
-├── android_app/           # Android 原生免 Root 随身注入器 V3.3.0 源码与打包脚本
-├── toolkit/               # USB Service Mode 协议栈（含 Windows 兼容修复）与预编译 V3.3.0 .so
-├── tools/                 # 备份、.cube 转 .zplook、快门音效/LUT 生成、ziglang V3.3.0 交叉编译脚本
+├── addon/                 # A7R4 扩展菜单 V3.3.1 C 源码（9 页全功能：LUT / AI / 5GHz 快传 / 双重曝光 / 定时 B 门）
+├── android_app/           # Android 原生免 Root 随身注入器 V3.3.1 源码与打包脚本
+├── toolkit/               # USB Service Mode 协议栈（含 Windows 兼容修复）与预编译 V3.3.1 .so
+├── tools/                 # 备份、.cube 转 .zplook、快门音效/LUT 生成、ziglang V3.3.1 交叉编译脚本
 ├── sd_pack/               # 可直接拷入 SD 卡根目录的 LUT/、AI_MODELS/ 与 SHUTTER_SFX/ 资源包
 ├── push_a7r4.py           # Windows / 跨平台一键注入入口（自动同步内置 LUT）
 ├── A7R4_Push_Win.bat      # Windows 一键双击注入脚本
@@ -236,7 +242,7 @@ python tools/cube_to_zplook.py --cine SL3SG3C.cube --sg3 SL3SG3.cube --name My70
 ```
 将生成的 `.zplook` 复制到 SD 卡根目录 `/LUT/`，即可在拓展菜单第 3 页刷新加载。
 
-### 从源码重新编译 V3.3.0 `addon_a7r4_stage2.so`
+### 从源码重新编译 V3.3.1 `addon_a7r4_stage2.so`
 需自行从本机或官方 A7R4 FW 1.20 固件提取 `libc-2.11.2.so`、`libdl-2.11.2.so`、`libpthread-2.11.2.so` 放入 `fw_lib/`（本仓库不包含 Sony 版权固件文件）：
 ```powershell
 python -m pip install ziglang pyelftools

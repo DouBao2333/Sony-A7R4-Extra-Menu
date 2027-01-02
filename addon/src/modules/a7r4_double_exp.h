@@ -18,12 +18,18 @@
 #define A7R4_DE_MODE_SCREEN   4   /* 滤色 */
 #define A7R4_DE_MODE_COUNT    5
 
+#define A7R4_DE_SW_OFF        0   /* 关闭（正常拍 JPG 绝不触发） */
+#define A7R4_DE_SW_SINGLE     1   /* 单次开启（拍完 1 组自动关闭） */
+#define A7R4_DE_SW_CONTINUOUS 2   /* 连续开启（拍完继续下一组，手动关闭） */
+
 int  a7r4_de_get_mode(void);
 void a7r4_de_set_mode(int m);
 int  a7r4_de_get_count(void);
 void a7r4_de_set_count(int n);
 int  a7r4_de_get_ghost(void);      /* 0=关闭 1=25% 2=40% 3=60% */
 void a7r4_de_set_ghost(int sel);
+int  a7r4_de_get_switch(void);     /* 0=关闭 1=单次开启 2=连续开启 */
+void a7r4_de_set_switch(int sw);
 int  a7r4_de_is_running(void);
 int  a7r4_de_shots_done(void);
 int  a7r4_de_fail_code(void);

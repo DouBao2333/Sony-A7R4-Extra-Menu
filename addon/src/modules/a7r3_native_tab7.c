@@ -262,13 +262,11 @@
 #define STR_SYN_DE_COUNT_G        0x7f010403u
 #define STR_SYN_DE_START_T        0x7f010404u
 #define STR_SYN_DE_START_G        0x7f010405u
-#define STR_SYN_DE_STOP_T         0x7f010406u
-#define STR_SYN_DE_STOP_G         0x7f010407u
 #define STR_SYN_DE_GHOST_T        0x7f010408u
 #define STR_SYN_DE_GHOST_G        0x7f010409u
-#define STR_SYN_DE_GO             0x7f01040au
-#define STR_SYN_DE_STOPGO         0x7f01040bu
-#define STR_SYN_DE_CANCEL         0x7f01040cu
+#define STR_SYN_DE_SW_OFF         0x7f01040au
+#define STR_SYN_DE_SW_SINGLE      0x7f01040bu
+#define STR_SYN_DE_SW_CONT        0x7f01040cu
 #define STR_SYN_DE_MODE_BASE      0x7f010410u /* 5: 滤色/明亮/平均/加法/黑暗 */
 #define STR_SYN_DE_COUNT_BASE     0x7f010418u /* 3: 2 张/3 张/4 张 */
 #define STR_SYN_DE_GHOST_BASE     0x7f010420u /* 4: 关闭/25%/40%/60% */
@@ -676,19 +674,18 @@ static void *g_ai_mod_ptrs[A7AI_MAX_TOTAL_MODELS];
 /* =========================================================================
  * Page 8 「双重曝光」 & Page 9 「定时B门 / 长曝14位RAW」 declarations
  * ========================================================================= */
-static struct cmn_setting_node g_p8_nodes[5];
-static void *g_p8_ptrs[5] = {
-    &g_p8_nodes[0], &g_p8_nodes[1], &g_p8_nodes[2], &g_p8_nodes[3], &g_p8_nodes[4]
+static struct cmn_setting_node g_p8_nodes[4];
+static void *g_p8_ptrs[4] = {
+    &g_p8_nodes[0], &g_p8_nodes[1], &g_p8_nodes[2], &g_p8_nodes[3]
 };
 
 static struct cmn_setting_node g_p9_nodes[3];
 static void *g_p9_ptrs[3] = { &g_p9_nodes[0], &g_p9_nodes[1], &g_p9_nodes[2] };
 
+DECL_TOGGLE_ITEM(g_p8_dstart, STR_SYN_DE_START_T, STR_SYN_DE_START_G, PROC_ID_EXT_DE_START)
 DECL_TOGGLE_ITEM(g_p8_dmode,  STR_SYN_DE_MODE_T,  STR_SYN_DE_MODE_G,  PROC_ID_EXT_DE_MODE)
 DECL_TOGGLE_ITEM(g_p8_dcnt,   STR_SYN_DE_COUNT_T, STR_SYN_DE_COUNT_G, PROC_ID_EXT_DE_COUNT)
 DECL_TOGGLE_ITEM(g_p8_dghost, STR_SYN_DE_GHOST_T, STR_SYN_DE_GHOST_G, PROC_ID_EXT_DE_GHOST)
-DECL_TOGGLE_ITEM(g_p8_dstart, STR_SYN_DE_START_T, STR_SYN_DE_START_G, PROC_ID_EXT_DE_START)
-DECL_TOGGLE_ITEM(g_p8_dstop,  STR_SYN_DE_STOP_T,  STR_SYN_DE_STOP_G,  PROC_ID_EXT_DE_STOP)
 
 DECL_TOGGLE_ITEM(g_p9_tb,     STR_SYN_TB_OPT_T,   STR_SYN_TB_OPT_G,   PROC_ID_EXT_TIMED_BULB)
 DECL_TOGGLE_ITEM(g_p9_tbsec,  STR_SYN_TB_SEC_T,   STR_SYN_TB_SEC_G,   PROC_ID_EXT_TIMED_SEC)
@@ -721,14 +718,13 @@ static void *g_de_cnt_ptrs[3] = {
     &g_de_cnt_nodes[0], &g_de_cnt_nodes[1], &g_de_cnt_nodes[2]
 };
 
-DECL_OPT_REC(g_opt_de_go0,     STR_SYN_DE_GO,     STR_SYN_DE_START_G, 0u, 0u, 0u)
-DECL_OPT_REC(g_opt_de_go1,     STR_SYN_DE_CANCEL, STR_SYN_DE_START_G, 0u, 0u, 1u)
-static struct cmn_setting_node g_de_go_nodes[2];
-static void *g_de_go_ptrs[2] = { &g_de_go_nodes[0], &g_de_go_nodes[1] };
-DECL_OPT_REC(g_opt_de_stopgo0, STR_SYN_DE_STOPGO, STR_SYN_DE_STOP_G,  0u, 0u, 0u)
-DECL_OPT_REC(g_opt_de_stopgo1, STR_SYN_DE_CANCEL, STR_SYN_DE_STOP_G,  0u, 0u, 1u)
-static struct cmn_setting_node g_de_stopgo_nodes[2];
-static void *g_de_stopgo_ptrs[2] = { &g_de_stopgo_nodes[0], &g_de_stopgo_nodes[1] };
+DECL_OPT_REC(g_opt_de_sw0, STR_SYN_DE_SW_OFF,    STR_SYN_DE_START_G, 0u, 0u, A7R4_DE_SW_OFF)
+DECL_OPT_REC(g_opt_de_sw1, STR_SYN_DE_SW_SINGLE, STR_SYN_DE_START_G, 0u, 0u, A7R4_DE_SW_SINGLE)
+DECL_OPT_REC(g_opt_de_sw2, STR_SYN_DE_SW_CONT,   STR_SYN_DE_START_G, 0u, 0u, A7R4_DE_SW_CONTINUOUS)
+static struct cmn_setting_node g_de_sw_nodes[3];
+static void *g_de_sw_ptrs[3] = {
+    &g_de_sw_nodes[0], &g_de_sw_nodes[1], &g_de_sw_nodes[2]
+};
 
 DECL_OPT_REC(g_opt_tb0, STR_SYN_TB_OPT_BASE + 0u, STR_SYN_TB_OPT_G, 0u, 0u, 0u)
 DECL_OPT_REC(g_opt_tb1, STR_SYN_TB_OPT_BASE + 1u, STR_SYN_TB_OPT_G, 0u, 0u, 1u)
@@ -1259,10 +1255,9 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_de_cnt_nodes[0], node_vptr, NULL, 0, &g_opt_de_c2_props);
     zero_node(&g_de_cnt_nodes[1], node_vptr, NULL, 0, &g_opt_de_c3_props);
     zero_node(&g_de_cnt_nodes[2], node_vptr, NULL, 0, &g_opt_de_c4_props);
-    zero_node(&g_de_go_nodes[0],     node_vptr, NULL, 0, &g_opt_de_go0_props);
-    zero_node(&g_de_go_nodes[1],     node_vptr, NULL, 0, &g_opt_de_go1_props);
-    zero_node(&g_de_stopgo_nodes[0], node_vptr, NULL, 0, &g_opt_de_stopgo0_props);
-    zero_node(&g_de_stopgo_nodes[1], node_vptr, NULL, 0, &g_opt_de_stopgo1_props);
+    zero_node(&g_de_sw_nodes[0], node_vptr, NULL, 0, &g_opt_de_sw0_props);
+    zero_node(&g_de_sw_nodes[1], node_vptr, NULL, 0, &g_opt_de_sw1_props);
+    zero_node(&g_de_sw_nodes[2], node_vptr, NULL, 0, &g_opt_de_sw2_props);
     zero_node(&g_tb_opt_nodes[0], node_vptr, NULL, 0, &g_opt_tb0_props);
     zero_node(&g_tb_opt_nodes[1], node_vptr, NULL, 0, &g_opt_tb1_props);
     zero_node(&g_tb_opt_nodes[2], node_vptr, NULL, 0, &g_opt_tb2_props);
@@ -1291,11 +1286,10 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_b14_nodes[0], node_vptr, NULL, 0, &g_opt_b14_0_props);
     zero_node(&g_b14_nodes[1], node_vptr, NULL, 0, &g_opt_b14_1_props);
 
-    zero_node(&g_p8_nodes[0], node_vptr, g_de_mode_ptrs,   5, &g_p8_dmode_props);
-    zero_node(&g_p8_nodes[1], node_vptr, g_de_cnt_ptrs,    3, &g_p8_dcnt_props);
-    zero_node(&g_p8_nodes[2], node_vptr, g_de_ghost_ptrs,  4, &g_p8_dghost_props);
-    zero_node(&g_p8_nodes[3], node_vptr, g_de_go_ptrs,     2, &g_p8_dstart_props);
-    zero_node(&g_p8_nodes[4], node_vptr, g_de_stopgo_ptrs, 2, &g_p8_dstop_props);
+    zero_node(&g_p8_nodes[0], node_vptr, g_de_sw_ptrs,    3, &g_p8_dstart_props);
+    zero_node(&g_p8_nodes[1], node_vptr, g_de_mode_ptrs,  5, &g_p8_dmode_props);
+    zero_node(&g_p8_nodes[2], node_vptr, g_de_cnt_ptrs,   3, &g_p8_dcnt_props);
+    zero_node(&g_p8_nodes[3], node_vptr, g_de_ghost_ptrs, 4, &g_p8_dghost_props);
 
     zero_node(&g_p9_nodes[0], node_vptr, g_tb_opt_ptrs, 10,                 &g_p9_tb_props);
     zero_node(&g_p9_nodes[1], node_vptr, g_tb_sec_ptrs, A7R4_TB_CUSTOM_NUM, &g_p9_tbsec_props);
@@ -1308,7 +1302,7 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_page_nodes[4], node_vptr, g_p5_ptrs, 5, &g_page5_props);
     zero_node(&g_page_nodes[5], node_vptr, g_p6_ptrs, 6, &g_page6_props);
     zero_node(&g_page_nodes[6], node_vptr, g_p7_ptrs, 6, &g_page7_props);
-    zero_node(&g_page_nodes[7], node_vptr, g_p8_ptrs, 5, &g_page8_props);
+    zero_node(&g_page_nodes[7], node_vptr, g_p8_ptrs, 4, &g_page8_props);
     zero_node(&g_page_nodes[8], node_vptr, g_p9_ptrs, 3, &g_page9_props);
 
     zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 9, &g_tab7_props);
@@ -1719,20 +1713,21 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_DE_COUNT_G:  return "手动拍摄张数（2-4 张）：按快门逐张拍，拍齐后自动合成并覆盖最后一张（JPEG）";
     case STR_SYN_DE_GHOST_T:  return "取景残影";
     case STR_SYN_DE_GHOST_G:  return "第 1 张拍完后在实时取景叠加半透明残影方便对位（关闭 / 25% / 40% / 60%）";
-    case STR_SYN_DE_START_T:  return "开始双重曝光";
+    case STR_SYN_DE_START_T:  return "双重曝光开关";
     case STR_SYN_DE_START_G: {
-        static char g_de_start_guide[160];
+        static char g_de_start_guide[180];
         unsigned pos;
-        int running = a7r4_de_is_running();
-        if (running) {
-            pos = append_cstr(g_de_start_guide, 0u, (unsigned)sizeof(g_de_start_guide), "双重曝光中：已拍 ");
+        int sw = a7r4_de_get_switch();
+        if (sw != A7R4_DE_SW_OFF) {
+            pos = append_cstr(g_de_start_guide, 0u, (unsigned)sizeof(g_de_start_guide),
+                              sw == A7R4_DE_SW_SINGLE ? "运行中（单次）：已拍 " : "运行中（连续）：已拍 ");
             pos = append_uint(g_de_start_guide, pos, (unsigned)sizeof(g_de_start_guide),
                               (unsigned)a7r4_de_shots_done());
             pos = append_cstr(g_de_start_guide, pos, (unsigned)sizeof(g_de_start_guide), " / ");
             pos = append_uint(g_de_start_guide, pos, (unsigned)sizeof(g_de_start_guide),
                               (unsigned)a7r4_de_get_count());
             append_cstr(g_de_start_guide, pos, (unsigned)sizeof(g_de_start_guide),
-                        " 张，请按快门继续拍，拍齐自动合成");
+                        " 张，退回取景按快门；随时可切「关闭」停止");
             return g_de_start_guide;
         }
         if (a7r4_de_fail_code() == 1)
@@ -1742,22 +1737,20 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
         if (a7r4_de_fail_code() == 3)
             return "上次失败：合成完成但写回 SD 卡失败（rename/unlink 错误）";
         if (a7r4_de_last_ok())
-            return "上次已完成：合成结果已覆盖最后一张，可在回放里查看";
-        pos = append_cstr(g_de_start_guide, 0u, (unsigned)sizeof(g_de_start_guide), "手动拍 ");
+            return "已完成并自动关闭：合成结果已覆盖最后一张；如需再拍请重新开启";
+        pos = append_cstr(g_de_start_guide, 0u, (unsigned)sizeof(g_de_start_guide), "默认关闭防误触。选「单次开启」拍满 ");
         pos = append_uint(g_de_start_guide, pos, (unsigned)sizeof(g_de_start_guide),
                           (unsigned)a7r4_de_get_count());
         pos = append_cstr(g_de_start_guide, pos, (unsigned)sizeof(g_de_start_guide), " 张（");
         pos = append_cstr(g_de_start_guide, pos, (unsigned)sizeof(g_de_start_guide),
                           a7r4_de_mode_name(a7r4_de_get_mode()));
         append_cstr(g_de_start_guide, pos, (unsigned)sizeof(g_de_start_guide),
-                    "）后合成：点「立即开始」回拍摄界面，拍完自动合成");
+                    "）合成后自动关闭");
         return g_de_start_guide;
     }
-    case STR_SYN_DE_STOP_T:   return "停止双重曝光";
-    case STR_SYN_DE_STOP_G:   return "立即停止正在进行的双重曝光拍摄";
-    case STR_SYN_DE_GO:       return "立即开始";
-    case STR_SYN_DE_STOPGO:   return "立即停止";
-    case STR_SYN_DE_CANCEL:   return "取消";
+    case STR_SYN_DE_SW_OFF:    return "关闭";
+    case STR_SYN_DE_SW_SINGLE: return "单次开启";
+    case STR_SYN_DE_SW_CONT:   return "连续开启";
     /* ---- page 9 定时B门 / 长曝14位RAW ---- */
     case STR_SYN_TB_OPT_T:    return "定时B门";
     case STR_SYN_TB_OPT_G: {
@@ -2313,6 +2306,8 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
             *out_val = a7r4_de_get_ghost();
             return 1;
         case PROC_ID_EXT_DE_START:
+            *out_val = a7r4_de_get_switch();
+            return 1;
         case PROC_ID_EXT_DE_STOP:
             *out_val = 0;
             return 1;
@@ -2516,8 +2511,7 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             a7r4_persist_mark_dirty();
             return 1;
         case PROC_ID_EXT_DE_START:
-            if (val == 0)
-                a7r4_de_start();
+            a7r4_de_set_switch(val);
             return 1;
         case PROC_ID_EXT_DE_STOP:
             if (val == 0)
@@ -2556,8 +2550,6 @@ static int mgr_is_grayout_hook(void *mgr, int proc_id)
         return 1;
     if (proc_id == PROC_ID_EXT_FB_STOP && !a7r4_fbr_is_running())
         return 1;
-    if (proc_id == PROC_ID_EXT_DE_START && a7r4_de_is_running())
-        return 1;
     if (proc_id == PROC_ID_EXT_DE_STOP && !a7r4_de_is_running())
         return 1;
     if (is_ext_proc(proc_id))
@@ -2584,8 +2576,6 @@ static int mgr_is_grayout_val_hook(void *mgr, int proc_id, int val)
         /* 运行中锁住参数选项 */
         return a7r4_fbr_is_running() ? 1 : 0;
     }
-    if (proc_id == PROC_ID_EXT_DE_START && a7r4_de_is_running())
-        return 1;
     if (proc_id == PROC_ID_EXT_DE_STOP && !a7r4_de_is_running())
         return 1;
     if (proc_id == PROC_ID_EXT_DE_MODE || proc_id == PROC_ID_EXT_DE_COUNT ||

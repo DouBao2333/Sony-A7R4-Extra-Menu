@@ -1,6 +1,6 @@
 [简体中文](README.md) | **English**
 
-# Sony A7R4 Extra Menu Enhanced · V3.3.0 (Double Exposure + Timed Bulb/14-bit RAW + INT8 AI + 5GHz Gallery + 38 Film LUTs)
+# Sony A7R4 Extra Menu Enhanced · V3.3.1 (Double Exposure + Timed Bulb/14-bit RAW + INT8 AI + 5GHz Gallery + 38 Film LUTs)
 
 An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware 1.20)**, built on [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) and [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE).
 
@@ -29,11 +29,11 @@ An enhanced pure-RAM extension menu suite for **Sony A7R4 (`ILCE-7RM4`, Firmware
 ### Step 2: Inject the Extra Menu (Choose Option A or B)
 
 #### Option A: Rootless Android Phone Injection (Recommended · No PC · 5 Seconds)
-1. **Install the App**: Go to [**Releases**](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases), download **`A7R4-Injector-V3.3.0.apk`**, and install it on your Android phone.
+1. **Install the App**: Go to [**Releases**](https://github.com/DouBao2333/Sony-A7R4-Extra-Menu/releases), download **`A7R4-Injector-V3.3.1.apk`**, and install it on your Android phone.
 2. **Enable OTG (if needed)**: On Xiaomi / OPPO / vivo / OnePlus phones, search **`OTG`** in Android Settings and turn it on if the camera is not detected.
 3. **Connect**: Plug your Android phone into the A7R4 with a USB-C data cable while the camera is turned on.
 4. **One-Tap Inject**:
-   - Open **A7R4 注入器 V3.3.0** and tap **Allow / OK** on the USB permission popup;
+   - Open **A7R4 注入器 V3.3.1** and tap **Allow / OK** on the USB permission popup;
    - Tap the green **Inject** button;
    - *The camera switches into Service Mode midway and triggers a **second** USB permission popup—tap **OK** again*;
    - After 3–5 seconds, once the log shows success, **unplug the cable**.
@@ -89,7 +89,7 @@ Press `MENU` and navigate to Tab 7 (**Extra Menu**):
 | **Page 5** | Focus Bracketing | Set shot count, step size, and direction → **Start** to auto-shoot focus stacks for macro/landscape. |
 | **Page 6** | **5GHz QR Wi-Fi Photo Gallery** | Select **`On (5GHz First)`** to show dual QR codes:<br>① Scan the **left QR** with your phone to join the camera's Wi-Fi (your phone keeps cellular 5G internet active!);<br>② Scan the **right QR** to open the web gallery and download full-res JPG / ARW / 4K MP4 or multi-select `.zip`;<br>③ Press `MENU` or Arrow keys to hide the QR overlay while transfers continue in the background. Switch to `2.4GHz` if needed. |
 | **Page 7** | **On-Camera INT8 AI Tracking** | After copying `/AI_MODELS/`, select a model (for birds: **`09_bird_eco80_fast.a7ai`** or **`08_bird_fast_v2.a7ai`** with **Full-Frame Fast** mode) and turn it on for live detection boxes + automatic Sony Real-Time Tracking. |
-| **Page 8** | **In-Camera Double Exposure** | ① Set file format to **JPEG** or **RAW+JPEG** (RAW-only won't trigger);<br>② Pick blend mode / shot count / ghost opacity → tap **Start**, then **press `MENU` to return to live view**;<br>③ Press the shutter manually for Shot 1 (ghost overlay appears after ~1s);<br>④ Shoot the remaining frames to auto-composite and **overwrite the last JPEG**;<br>⑤ Continuous mode stays armed for the next group—return to Page 8 and tap **Stop Double Exposure** when finished. |
+| **Page 8** | **In-Camera Double Exposure** | ① Set file format to **JPEG** or **RAW+JPEG** (RAW-only won't trigger);<br>② Top **Double Exposure Switch** defaults to **Off** to prevent accidental triggers—pick **Single** (auto-turns Off after 1 group, recommended) or **Continuous**, then press `MENU` to return to live view;<br>③ Press the shutter manually for Shot 1 (ghost overlay appears after ~1s);<br>④ Shoot the remaining frames to auto-composite and **overwrite the last JPEG**; Single mode turns Off automatically, or switch back to **Off** anytime to stop immediately. |
 | **Page 9** | **Timed Bulb + 14-bit Long-Exp RAW** | Set mode dial to **M** and shutter speed to **`BULB`**. Pick a duration on Page 9, press the shutter once and release—exposure stops automatically (press again to stop early). Toggle **Long-Exp 14-bit RAW** (use Uncompressed RAW, Silent Shooting Off, Long Exp. NR Off). |
 
 ---
@@ -109,7 +109,13 @@ Press `MENU` and navigate to Tab 7 (**Extra Menu**):
 
 ## Changelog & Technical Highlights
 
-### What's New in V3.3.0 (Latest)
+### What's New in V3.3.1 (Latest)
+- **Independent Double Exposure Switch & Single-Shot Auto-Off** ([`a7r4_double_exp.c`](addon/src/modules/a7r4_double_exp.c) · [`a7r3_native_tab7.c`](addon/src/modules/a7r3_native_tab7.c)):
+  - Reorganized Page 8 into **4 clean rows** with a top **Double Exposure Switch** (`Off` / `Single` / `Continuous`), replacing the separate Start/Stop actions;
+  - Always defaults to **`Off`** on boot (never auto-armed) so normal JPEG shooting never triggers double exposure accidentally;
+  - **`Single`** mode automatically switches back to **`Off`** after compositing one group, while switching to **`Off`** mid-sequence cancels immediately (or safely defers if compositing is in progress).
+
+### V3.3.0: Double Exposure & Timed Bulb / 14-bit RAW
 
 Integrated upstream [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-Addon) v73 modules, expanding Tab 7 to **9 pages** with `/log/a7r4_cfg.bin` v4 auto-persistence (backward-compatible with v2/v3):
 
@@ -193,10 +199,10 @@ Integrated upstream [Kailujiang/A7R4-Addon](https://github.com/Kailujiang/A7R4-A
 
 ---
 
-## Core Features (V2.0 + V3.3.0)
+## Core Features (V2.0 + V3.3.1)
 
 - **Full Settings Auto-Persistence (v4)** ([`a7r4_persist.c`](addon/src/modules/a7r4_persist.c)): Persists Pages 1–5 + Page 7 AI + Page 8 Double Exposure + Page 9 Timed Bulb/14-bit RAW settings with magic header + FNV-1a checksum to isolated `/log/a7r4_cfg.bin` (backward-compatible with v2/v3; survives battery swaps, reboots, and SD formatting).
-- **Rootless Native Android USB-OTG Injector V3.3.0** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.3.0 `.so` and 38 color-calibrated film simulation LUTs.
+- **Rootless Native Android USB-OTG Injector V3.3.1** ([`android_app/`](android_app/)): Inject in 3–5 seconds with a USB-C cable—no PC, no Root, no Termux required. Bundles V3.3.1 `.so` and 38 color-calibrated film simulation LUTs.
 - **Windows Compatibility Fixes**: Auto-loads `libusb-package` DLL, handles `CreateFile` permission errors, and fixes multi-MB `PID 0x0336` USB ZLP framing.
 - **Full Companion Toolchain** ([`tools/`](tools/) & [`sd_pack/`](sd_pack/)): Read-only NVRAM & `/dev/nflasha*` flash backup scripts, S-Log3 `.cube` → `.zplook` direct-out converter, 16-look film LUT generator, and 8 synthesized mechanical shutter WAVs.
 
@@ -210,7 +216,7 @@ python tools/cube_to_zplook.py --cine SL3SG3C.cube --sg3 SL3SG3.cube --name My70
 ```
 Copy the generated `.zplook` file to `/LUT/` on your SD card and refresh on Page 3.
 
-### Rebuild V3.3.0 `addon_a7r4_stage2.so` from Source
+### Rebuild V3.3.1 `addon_a7r4_stage2.so` from Source
 Place `libc-2.11.2.so`, `libdl-2.11.2.so`, and `libpthread-2.11.2.so` extracted from your own A7R4 FW 1.20 firmware into `fw_lib/`:
 ```powershell
 python -m pip install ziglang pyelftools

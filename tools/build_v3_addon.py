@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-compile Sony A7R4 Extra Menu V3.3.0 addon_a7r4_stage2.so
+"""Cross-compile Sony A7R4 Extra Menu V3.3.1 addon_a7r4_stage2.so
 (full v4 auto-persistence + Page 6 5GHz Gallery + Page 7 Cortex-A5 INT8 AI +
  Page 8 Double Exposure + Page 9 Timed Bulb & Long-Exposure 14-bit RAW)
 using ziglang cc + user-extracted camera /lib stubs + pyelftools strict validation.
@@ -23,7 +23,7 @@ ADDON = ROOT / "addon"
 SRC = ADDON / "src"
 TP = ADDON / "third_party"
 FW_LIB = Path(os.environ.get("A7R4_FW_LIB", str(ROOT / "fw_lib")))
-OUT_SO = ROOT / "build_v3" / "addon_a7r4_stage2_v3.3.0.so"
+OUT_SO = ROOT / "build_v3" / "addon_a7r4_stage2_v3.3.1.so"
 
 SRCS = [
     SRC / "core" / "a7r3_sys.c",
@@ -202,7 +202,7 @@ def main() -> int:
                 f"and place them in fw_lib/ or set A7R4_FW_LIB."
             )
     OUT_SO.parent.mkdir(parents=True, exist_ok=True)
-    objdir = OUT_SO.parent / "obj_v330"
+    objdir = OUT_SO.parent / "obj_v331"
     objdir.mkdir(parents=True, exist_ok=True)
 
     cc = [sys.executable, "-m", "ziglang", "cc"]
@@ -278,7 +278,7 @@ def main() -> int:
         str((TP / "compiler_rt" / "libcompiler_rt_arm.a").relative_to(ROOT)),
         *[str(o.relative_to(ROOT)) for o in objs],
     ]
-    print("[*] Linking V3.3.0 addon_a7r4_stage2.so with ziglang cc ...")
+    print("[*] Linking V3.3.1 addon_a7r4_stage2.so with ziglang cc ...")
     r = subprocess.run(link, cwd=str(ROOT))
     if r.returncode != 0:
         return r.returncode
@@ -289,7 +289,7 @@ def main() -> int:
 
     shutil.copyfile(OUT_SO, ROOT / "toolkit" / "build" / "addon_a7r4_stage2.so")
     shutil.copyfile(OUT_SO, ROOT / "android_app" / "assets" / "addon_a7r4_stage2.so")
-    print("[+] Deployed V3.3.0 addon_a7r4_stage2.so -> toolkit/build & android_app/assets!")
+    print("[+] Deployed V3.3.1 addon_a7r4_stage2.so -> toolkit/build & android_app/assets!")
     return 0
 
 

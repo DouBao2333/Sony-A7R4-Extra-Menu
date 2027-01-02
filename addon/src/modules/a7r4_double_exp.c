@@ -60,6 +60,8 @@ typedef a7r4_de_ent_t de_file_t;
 static volatile int g_de_mode  = A7R4_DE_MODE_SCREEN;
 static volatile int g_de_count = A7R4_DE_IMG_DEFAULT;
 static volatile int g_de_ghost_sel = 3;   /* 0=关闭 1=25% 2=40% 3=60%（默认 60%） */
+static volatile int g_de_sw_mode = A7R4_DE_SW_OFF; /* 0=关闭 1=单次 2=连续（默认关闭） */
+static volatile int g_de_stop_pending;
 static int de_ghost_diag_logged;
 static char de_ghost_retry_path[DE_PATH_LEN];
 static int de_ghost_retry_n;
@@ -766,10 +768,40 @@ int a7r4_de_last_ok(void)
     return g_de_ok ? 1 : 0;
 }
 
-/* 手动两按流程（对齐 A7C DblExp 作者版）：
- *   开始 → 用户按快门拍第 1 张 → 检测到新 JPEG → 实时取景叠加残影
+int a7r4_de_get_switch(void)
+{
+    if (!g_de_running)
+        return A7R4_DE_SW_OFF;
+    return g_de_sw_mode;
+}
+
+void a7r4_de_set_switch(int sw)
+{
+    if (sw < A7R4_DE_SW_OFF || sw > A7R4_DE_SW_CONTINUOUS)
+        sw = A7R4_DE_SW_OFF;
+    if (sw == A7R4_DE_SW_OFF) {
+        g_de_sw_mode = A7R4_DE_SW_OFF;
+        if (g_de_running && de_st == DE_ST_COMPOSE) {
+            g_de_stop_pending = 1;
+            a7r4_de_fs_jrn("A7R4_DE_STOP_DEFERRED\n");
+            return;
+        }
+        g_de_stop_pending = 0;
+        a7r4_de_stop();
+        return;
+    }
+    g_de_sw_mode = sw;
+    g_de_stop_pending = 0;
+    if (!g_de_running)
+        a7r4_de_start();
+    else
+        de_jlog_kv("A7R4_DE_SW_CHG=", (unsigned long)sw);
+}
+
+/* 手动两按流程（V3.3.1 独立启动开关）：
+ *   开关选「单次开启」或「连续开启」→ 用户按快门拍第 1 张 → 检测到新 JPEG → 实时取景叠加残影
  *   → 用户对位后再按快门拍第 2 张（若张数=3/4 继续）→ 检测齐 → 合成覆盖最后一张
- *   → 连续模式自动重新建基线等下一组；点「停止」退出。
+ *   → 单次模式合成后自动回归关闭；连续模式自动重建基线等下一组，切回「关闭」退出。
  */
 void a7r4_de_start(void)
 {
@@ -777,6 +809,9 @@ void a7r4_de_start(void)
     int scanned;
     if (g_de_running)
         return;
+    if (g_de_sw_mode == A7R4_DE_SW_OFF)
+        g_de_sw_mode = A7R4_DE_SW_SINGLE;
+    g_de_stop_pending = 0;
     (void)a7r4_de_fs_init();
     a7r4_de_fs_jrn_begin();
     scanned = de_scan_dcim(1, NULL, 0, &cnt, &mx);
@@ -839,24 +874,34 @@ void a7r4_de_start(void)
 void a7r4_de_stop(void)
 {
     a7r4_de_ghost_off();
-    if (!g_de_running)
+    if (!g_de_running) {
+        g_de_sw_mode = A7R4_DE_SW_OFF;
+        g_de_stop_pending = 0;
         return;
+    }
     if (de_st == DE_ST_COMPOSE) {
+        g_de_sw_mode = A7R4_DE_SW_OFF;
+        g_de_stop_pending = 1;
         a7r4_de_fs_jrn("A7R4_DE_STOP_IGNORED_COMPOSE\n");
         return;
     }
     de_st = DE_ST_IDLE;
     g_de_running = 0;
+    g_de_sw_mode = A7R4_DE_SW_OFF;
+    g_de_stop_pending = 0;
     de_jlog_kv("A7R4_DE_STOP=", (unsigned long)g_de_done);
 }
 
 void a7r4_de_reset(void)
 {
+    a7r4_de_stop();
     if (g_de_running)
         return;
     g_de_mode = A7R4_DE_MODE_SCREEN;
     g_de_count = A7R4_DE_IMG_DEFAULT;
     g_de_ghost_sel = 3;
+    g_de_sw_mode = A7R4_DE_SW_OFF;
+    g_de_stop_pending = 0;
     g_de_done = 0;
     g_de_fail = 0;
     g_de_ok = 0;
@@ -1063,7 +1108,8 @@ void a7r4_de_tick(void)
     case DE_ST_COMPOSE:
         if ((unsigned)(now - de_t0) >= DE_COMPOSE_SETTLE) {
             de_do_compose();
-            if (g_de_fail == 0) {
+            if (g_de_fail == 0 && !g_de_stop_pending &&
+                g_de_sw_mode == A7R4_DE_SW_CONTINUOUS) {
                 int cnt2 = 0, mx2 = 0;
                 if (de_scan_dcim(1, NULL, 0, &cnt2, &mx2) == 0) {
                     g_de_base_max = mx2;
@@ -1078,11 +1124,15 @@ void a7r4_de_tick(void)
                     a7r4_de_fs_jrn("A7R4_DE_GROUP_NEXT\n");
                 } else {
                     g_de_running = 0;
+                    g_de_sw_mode = A7R4_DE_SW_OFF;
+                    g_de_stop_pending = 0;
                     de_st = DE_ST_IDLE;
                     a7r4_de_fs_jrn("A7R4_DE_END\n");
                 }
             } else {
                 g_de_running = 0;
+                g_de_sw_mode = A7R4_DE_SW_OFF;
+                g_de_stop_pending = 0;
                 de_st = DE_ST_IDLE;
                 de_jlog_kv("A7R4_DE_END=", ((unsigned long)(unsigned)g_de_fail << 16) | (unsigned long)g_de_done);
             }
